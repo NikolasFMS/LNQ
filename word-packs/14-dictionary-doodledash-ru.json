@@ -1,0 +1,1955 @@
+{
+  "id": "14-dictionary-doodledash-ru",
+  "title": "Doodle Dash: оригинал",
+  "titleEn": "Doodle Dash: Original",
+  "description": "Словарь из настольной игры Doodle Dash.",
+  "descriptionEn": "Word pack from the Doodle Dash board game.",
+  "author": "Авторы исходной библиотеки DiCriP",
+  "difficulty": "Средний",
+  "words": [
+    {
+      "ru": "УСЫ",
+      "en": "MUSTACHE"
+    },
+    {
+      "ru": "СЛУХОВОЙ АППАРАТ",
+      "en": "HEARING AID"
+    },
+    {
+      "ru": "ДВОЙНОЙ ПОДБОРОДОК",
+      "en": "DOUBLE CHIN"
+    },
+    {
+      "ru": "МАСКА",
+      "en": "MASK"
+    },
+    {
+      "ru": "КАПЛИ ДЛЯ НОСА",
+      "en": "NASAL DROPS"
+    },
+    {
+      "ru": "ЧЕШУЯ",
+      "en": "SCALES"
+    },
+    {
+      "ru": "ВОЛОСЫ В НОСУ",
+      "en": "NOSE HAIR"
+    },
+    {
+      "ru": "ЛОШАДЬ",
+      "en": "HORSE"
+    },
+    {
+      "ru": "КОНКУРС",
+      "en": "CONTEST"
+    },
+    {
+      "ru": "НАУШНИКИ",
+      "en": "HEADPHONES"
+    },
+    {
+      "ru": "ОСЁЛ",
+      "en": "DONKEY"
+    },
+    {
+      "ru": "РАДИО",
+      "en": "RADIO"
+    },
+    {
+      "ru": "РУПОР",
+      "en": "MEGAPHONE"
+    },
+    {
+      "ru": "МИКРОФОН",
+      "en": "MICROPHONE"
+    },
+    {
+      "ru": "ПРИЧАЛ",
+      "en": "PIER"
+    },
+    {
+      "ru": "ОАЗИС",
+      "en": "OASIS"
+    },
+    {
+      "ru": "ПАРОХОД",
+      "en": "STEAMSHIP"
+    },
+    {
+      "ru": "ДЕСЕРТ",
+      "en": "DESSERT"
+    },
+    {
+      "ru": "РАФТ",
+      "en": "RAFT"
+    },
+    {
+      "ru": "ПЕСОК",
+      "en": "SAND"
+    },
+    {
+      "ru": "КОРАБЛЕКРУШЕНИЕ",
+      "en": "SHIPWRECK"
+    },
+    {
+      "ru": "ПРЯНИЧНЫЙ ДОМИК",
+      "en": "GINGERBREAD HOUSE"
+    },
+    {
+      "ru": "ПАСХАЛЬНОЕ ЯЙЦО",
+      "en": "EASTER EGG"
+    },
+    {
+      "ru": "ТУРИСТ",
+      "en": "TOURIST"
+    },
+    {
+      "ru": "СКАЛКА",
+      "en": "ROLLING PIN"
+    },
+    {
+      "ru": "ЯИЧНИЦА",
+      "en": "FRIED EGG"
+    },
+    {
+      "ru": "ВЕРЁВКА",
+      "en": "ROPE"
+    },
+    {
+      "ru": "НОВЫЙ ГОД",
+      "en": "NEW YEAR"
+    },
+    {
+      "ru": "ГИМНАСТ",
+      "en": "GYMNAST"
+    },
+    {
+      "ru": "ПРЫЖОК В ВЫСОТУ",
+      "en": "HIGH JUMP"
+    },
+    {
+      "ru": "СЕРФИНГ",
+      "en": "SURFING"
+    },
+    {
+      "ru": "ЗОЛОТО",
+      "en": "GOLD"
+    },
+    {
+      "ru": "ГОРНЫЕ ЛЫЖИ",
+      "en": "SKIING"
+    },
+    {
+      "ru": "КЕРЛИНГ",
+      "en": "CURLING"
+    },
+    {
+      "ru": "СПОРТЗАЛ",
+      "en": "GYM"
+    },
+    {
+      "ru": "КОЛЕСО ОБОЗРЕНИЯ",
+      "en": "FERRIS WHEEL"
+    },
+    {
+      "ru": "ОПЕРА",
+      "en": "OPERA"
+    },
+    {
+      "ru": "КИНО",
+      "en": "CINEMA"
+    },
+    {
+      "ru": "АМЕРИКАНСКИЕ ГОРКИ",
+      "en": "ROLLER COASTER"
+    },
+    {
+      "ru": "КЛОУН",
+      "en": "CLOWN"
+    },
+    {
+      "ru": "КУКЛА",
+      "en": "DOLL"
+    },
+    {
+      "ru": "ЦИРК",
+      "en": "CIRCUS"
+    },
+    {
+      "ru": "СПАСАТЕЛЬНЫЙ ЖИЛЕТ",
+      "en": "LIFE JACKET"
+    },
+    {
+      "ru": "ПЛЯЖ",
+      "en": "BEACH"
+    },
+    {
+      "ru": "СОЛЬ",
+      "en": "SALT"
+    },
+    {
+      "ru": "МАСЛО",
+      "en": "OIL"
+    },
+    {
+      "ru": "БЕРЕГ",
+      "en": "SHORE"
+    },
+    {
+      "ru": "УДОЧКА",
+      "en": "FISHING ROD"
+    },
+    {
+      "ru": "ВОДИТЕЛЬ",
+      "en": "DRIVER"
+    },
+    {
+      "ru": "СОСУЛЬКА",
+      "en": "ICICLE"
+    },
+    {
+      "ru": "ШКАФ",
+      "en": "WARDROBE"
+    },
+    {
+      "ru": "КОСМОНАВТ",
+      "en": "ASTRONAUT"
+    },
+    {
+      "ru": "АЙСБЕРГ",
+      "en": "ICEBERG"
+    },
+    {
+      "ru": "БАНДАНА",
+      "en": "BANDANA"
+    },
+    {
+      "ru": "СЕВЕРНЫЙ ПОЛЮС",
+      "en": "NORTH POLE"
+    },
+    {
+      "ru": "ДОЛИНА",
+      "en": "VALLEY"
+    },
+    {
+      "ru": "МАМОНТ",
+      "en": "MAMMOTH"
+    },
+    {
+      "ru": "ПИЖАМА",
+      "en": "PAJAMAS"
+    },
+    {
+      "ru": "ЛЯГУШКА",
+      "en": "FROG"
+    },
+    {
+      "ru": "ФРИСБИ",
+      "en": "FRISBEE"
+    },
+    {
+      "ru": "МУМИЯ",
+      "en": "MUMMY"
+    },
+    {
+      "ru": "БОУЛИНГ",
+      "en": "BOWLING"
+    },
+    {
+      "ru": "ЛИСА",
+      "en": "FOX"
+    },
+    {
+      "ru": "БАРБЕКЮ",
+      "en": "BBQ"
+    },
+    {
+      "ru": "ОЛИМПИЙСКИЙ ФАКЕЛ",
+      "en": "OLYMPIC TORCH"
+    },
+    {
+      "ru": "ПОЖАРНЫЙ",
+      "en": "FIREFIGHTER"
+    },
+    {
+      "ru": "БРЕВНО",
+      "en": "LOG"
+    },
+    {
+      "ru": "ОГОНЬ",
+      "en": "FIRE"
+    },
+    {
+      "ru": "ЗАЖИГАЛКА",
+      "en": "LIGHTER"
+    },
+    {
+      "ru": "СПИЧЕЧНЫЙ КОРОБОК",
+      "en": "MATCHBOX"
+    },
+    {
+      "ru": "АРБАЛЕТ",
+      "en": "CROSSBOW"
+    },
+    {
+      "ru": "ФРУКТ",
+      "en": "FRUIT"
+    },
+    {
+      "ru": "ПИНГВИН",
+      "en": "PENGUIN"
+    },
+    {
+      "ru": "ЛАМБАДА",
+      "en": "LAMBADA"
+    },
+    {
+      "ru": "САНИ",
+      "en": "SLED"
+    },
+    {
+      "ru": "ХОР",
+      "en": "CHOIR"
+    },
+    {
+      "ru": "СКОРПИОН",
+      "en": "SCORPION"
+    },
+    {
+      "ru": "ТАНЕЦ",
+      "en": "DANCE"
+    },
+    {
+      "ru": "БЛИЗНЕЦ",
+      "en": "TWINS"
+    },
+    {
+      "ru": "МЛАДЕНЕЦ",
+      "en": "BABY"
+    },
+    {
+      "ru": "ПАМПЕРС",
+      "en": "DIAPER"
+    },
+    {
+      "ru": "КОЛЯСКА",
+      "en": "STROLLER"
+    },
+    {
+      "ru": "ДЕТСКОЕ ПИТАНИЕ",
+      "en": "BABY FOOD"
+    },
+    {
+      "ru": "ДЕТСКАЯ ПЛОЩАДКА",
+      "en": "PLAYGROUND"
+    },
+    {
+      "ru": "СТРАУС",
+      "en": "OSTRICH"
+    },
+    {
+      "ru": "МАКИЯЖ",
+      "en": "MAKEUP"
+    },
+    {
+      "ru": "ДУХИ",
+      "en": "PERFUME"
+    },
+    {
+      "ru": "ПАВЛИН",
+      "en": "PEACOCK"
+    },
+    {
+      "ru": "ЛАК ДЛЯ НОГТЕЙ",
+      "en": "NAIL POLISH"
+    },
+    {
+      "ru": "ДЕЗОДОРАНТ",
+      "en": "DEODORANT"
+    },
+    {
+      "ru": "ФЛАМИНГО",
+      "en": "FLAMINGO"
+    },
+    {
+      "ru": "ЛАСТИК",
+      "en": "ERASER"
+    },
+    {
+      "ru": "ШКОЛЬНАЯ ДОСКА",
+      "en": "SCHOOL BOARD"
+    },
+    {
+      "ru": "ПЕНАЛ",
+      "en": "PENCIL CASE"
+    },
+    {
+      "ru": "ПЛЕЕР",
+      "en": "PLAYER"
+    },
+    {
+      "ru": "ДИДЖЕЙ",
+      "en": "DJ"
+    },
+    {
+      "ru": "ТОЧИЛКА",
+      "en": "SHARPENER"
+    },
+    {
+      "ru": "ШКОЛА",
+      "en": "SCHOOL"
+    },
+    {
+      "ru": "ЧАЙ",
+      "en": "TEA"
+    },
+    {
+      "ru": "МОЛОЧНЫЙ КОКТЕЙЛЬ",
+      "en": "MILKSHAKE"
+    },
+    {
+      "ru": "КОФЕ",
+      "en": "COFFEE"
+    },
+    {
+      "ru": "МАГАЗИН",
+      "en": "STORE"
+    },
+    {
+      "ru": "ЛАВРОВЫЙ ВЕНОК",
+      "en": "LAUREL WREATH"
+    },
+    {
+      "ru": "РЫНОК",
+      "en": "MARKET"
+    },
+    {
+      "ru": "МОЛОКО",
+      "en": "MILK"
+    },
+    {
+      "ru": "ОСЬМИНОГ",
+      "en": "OCTOPUS"
+    },
+    {
+      "ru": "МОСТ",
+      "en": "BRIDGE"
+    },
+    {
+      "ru": "РУКОПОЖАТИЕ",
+      "en": "HANDSHAKE"
+    },
+    {
+      "ru": "КИНОТЕАТР",
+      "en": "CINEMA"
+    },
+    {
+      "ru": "ШВЕЙНАЯ МАШИНА",
+      "en": "SEWING MACHINE"
+    },
+    {
+      "ru": "БИЛЕТ",
+      "en": "TICKET"
+    },
+    {
+      "ru": "ПОЧТОВЫЙ ЯЩИК",
+      "en": "MAILBOX"
+    },
+    {
+      "ru": "КОВЁР-САМОЛЁТ",
+      "en": "MAGIC CARPET"
+    },
+    {
+      "ru": "ТАПОЧКА",
+      "en": "SLIPPER"
+    },
+    {
+      "ru": "ПАЛИТРА",
+      "en": "PALETTE"
+    },
+    {
+      "ru": "МОЗГ",
+      "en": "BRAIN"
+    },
+    {
+      "ru": "САНДАЛИЯ",
+      "en": "SANDAL"
+    },
+    {
+      "ru": "ЧЕРЕП",
+      "en": "SKULL"
+    },
+    {
+      "ru": "ВОЛШЕБНИК",
+      "en": "WIZARD"
+    },
+    {
+      "ru": "ГУБНАЯ ГАРМОШКА",
+      "en": "HARMONICA"
+    },
+    {
+      "ru": "РОК-ГРУППА",
+      "en": "ROCK BAND"
+    },
+    {
+      "ru": "СКРИПКА",
+      "en": "VIOLIN"
+    },
+    {
+      "ru": "ЛЕЖАЧИЙ ПОЛИЦЕЙСКИЙ",
+      "en": "SPEED BUMP"
+    },
+    {
+      "ru": "БАРАБАННАЯ ПАЛОЧКА",
+      "en": "DRUMSTICK"
+    },
+    {
+      "ru": "ДОРОГА",
+      "en": "ROAD"
+    },
+    {
+      "ru": "БУБЕН",
+      "en": "TAMBOURINE"
+    },
+    {
+      "ru": "ТИГР",
+      "en": "TIGER"
+    },
+    {
+      "ru": "ЩЕНОК",
+      "en": "PUPPY"
+    },
+    {
+      "ru": "ТАРЗАНКА",
+      "en": "TARZAN SWING"
+    },
+    {
+      "ru": "ТРАМПЛИН",
+      "en": "TRAMPOLINE"
+    },
+    {
+      "ru": "КОШАЧЬЯ ЕДА",
+      "en": "CAT FOOD"
+    },
+    {
+      "ru": "КОНКУР",
+      "en": "CONQUER"
+    },
+    {
+      "ru": "ВОЛК",
+      "en": "WOLF"
+    },
+    {
+      "ru": "ТУАЛЕТНАЯ БУМАГА",
+      "en": "TOILET PAPER"
+    },
+    {
+      "ru": "БЕНЗОПИЛА",
+      "en": "CHAINSAW"
+    },
+    {
+      "ru": "ОТВЁРТКА",
+      "en": "SCREWDRIVER"
+    },
+    {
+      "ru": "ЁРШИК ДЛЯ УНИТАЗА",
+      "en": "TOILET BRUSH"
+    },
+    {
+      "ru": "ЯЩИК ДЛЯ ИНСТРУМЕНТОВ",
+      "en": "TOOLBOX"
+    },
+    {
+      "ru": "ТУАЛЕТ",
+      "en": "TOILET"
+    },
+    {
+      "ru": "ДРЕЛЬ",
+      "en": "DRILL"
+    },
+    {
+      "ru": "ДВУХЪЯРУСНАЯ КРОВАТЬ",
+      "en": "BUNK BED"
+    },
+    {
+      "ru": "КСИЛОФОН",
+      "en": "XYLOPHONE"
+    },
+    {
+      "ru": "СОН",
+      "en": "SLEEP"
+    },
+    {
+      "ru": "ОТЕЛЬ",
+      "en": "HOTEL"
+    },
+    {
+      "ru": "ПИАНИНО",
+      "en": "PIANO"
+    },
+    {
+      "ru": "ПОДУШКА",
+      "en": "PILLOW"
+    },
+    {
+      "ru": "СПАЛЬНЫЙ МЕШОК",
+      "en": "SLEEPING BAG"
+    },
+    {
+      "ru": "ШАГОМЕР",
+      "en": "PEDOMETER"
+    },
+    {
+      "ru": "ДУХОВКА",
+      "en": "OVEN"
+    },
+    {
+      "ru": "ФОНТАН",
+      "en": "FOUNTAIN"
+    },
+    {
+      "ru": "ЗАТМЕНИЕ",
+      "en": "ECLIPSE"
+    },
+    {
+      "ru": "СКОВОРОДА",
+      "en": "PAN"
+    },
+    {
+      "ru": "СТАТУЯ",
+      "en": "STATUE"
+    },
+    {
+      "ru": "ШАХМАТНЫЕ ЧАСЫ",
+      "en": "CHESS CLOCK"
+    },
+    {
+      "ru": "ПЕРХОТЬ",
+      "en": "DANDRUFF"
+    },
+    {
+      "ru": "ПАРИК",
+      "en": "WIG"
+    },
+    {
+      "ru": "ШЛЕМ",
+      "en": "HELMET"
+    },
+    {
+      "ru": "ПАРИКМАХЕР",
+      "en": "HAIRDRESSER"
+    },
+    {
+      "ru": "ПРИЧЁСКА ХВОСТ",
+      "en": "PONYTAIL"
+    },
+    {
+      "ru": "БОРЬБА СУМО",
+      "en": "SUMO WRESTLING"
+    },
+    {
+      "ru": "РАСЧЁСКА",
+      "en": "COMB"
+    },
+    {
+      "ru": "ПИРОЖОК",
+      "en": "PIE"
+    },
+    {
+      "ru": "ПЕКАРНЯ",
+      "en": "BAKERY"
+    },
+    {
+      "ru": "ПОНЧИК",
+      "en": "DONUT"
+    },
+    {
+      "ru": "НАДУТЫЙ МАТРАС",
+      "en": "INFLATABLE MATTRESS"
+    },
+    {
+      "ru": "ВАФЛЯ",
+      "en": "WAFFLE"
+    },
+    {
+      "ru": "ПОДУШКА БЕЗОПАСНОСТИ",
+      "en": "AIRBAG"
+    },
+    {
+      "ru": "БЛИН",
+      "en": "PANCAKE"
+    },
+    {
+      "ru": "КОРЕНЬ",
+      "en": "ROOT"
+    },
+    {
+      "ru": "СОВА",
+      "en": "OWL"
+    },
+    {
+      "ru": "СЛЕДОПЫТ",
+      "en": "PATHFINDER"
+    },
+    {
+      "ru": "РЕСТОРАН",
+      "en": "RESTAURANT"
+    },
+    {
+      "ru": "ДЯТЕЛ",
+      "en": "WOODPECKER"
+    },
+    {
+      "ru": "ОГОРОД",
+      "en": "GARDEN"
+    },
+    {
+      "ru": "ПИКНИК",
+      "en": "PICNIC"
+    },
+    {
+      "ru": "КЛЕЙ",
+      "en": "GLUE"
+    },
+    {
+      "ru": "КАРТИНГ",
+      "en": "KARTING"
+    },
+    {
+      "ru": "МИШЕНЬ",
+      "en": "TARGET"
+    },
+    {
+      "ru": "ПРЫЖОК СО СЦЕНЫ",
+      "en": "STAGE DIVE"
+    },
+    {
+      "ru": "УЛИЧНЫЙ ФОНАРЬ",
+      "en": "STREETLIGHT"
+    },
+    {
+      "ru": "КОМПАС",
+      "en": "COMPASS"
+    },
+    {
+      "ru": "ЛИФТ",
+      "en": "ELEVATOR"
+    },
+    {
+      "ru": "ТЕПЛИЦА",
+      "en": "GREENHOUSE"
+    },
+    {
+      "ru": "ДЕЛЬТАПЛАН",
+      "en": "HANG GLIDER"
+    },
+    {
+      "ru": "ГАМАК",
+      "en": "HAMMOCK"
+    },
+    {
+      "ru": "ПАРАШЮТ",
+      "en": "PARACHUTE"
+    },
+    {
+      "ru": "КОРАЛЛ",
+      "en": "CORAL"
+    },
+    {
+      "ru": "РОЗА",
+      "en": "ROSE"
+    },
+    {
+      "ru": "ГРИБ",
+      "en": "MUSHROOM"
+    },
+    {
+      "ru": "МЛЕЧНЫЙ ПУТЬ",
+      "en": "MILKY WAY"
+    },
+    {
+      "ru": "ТЕЛЕСКОП",
+      "en": "TELESCOPE"
+    },
+    {
+      "ru": "ПЛАНЕТА",
+      "en": "PLANET"
+    },
+    {
+      "ru": "СПИДОМЕТР",
+      "en": "SPEEDOMETER"
+    },
+    {
+      "ru": "СПУТНИК",
+      "en": "SATELLITE"
+    },
+    {
+      "ru": "ПЕДАЛЬ",
+      "en": "PEDAL"
+    },
+    {
+      "ru": "ВАРЕНЬЕ",
+      "en": "JAM"
+    },
+    {
+      "ru": "БОКС",
+      "en": "BOXING"
+    },
+    {
+      "ru": "ЗАМОК",
+      "en": "CASTLE"
+    },
+    {
+      "ru": "ВИКИНГ",
+      "en": "VIKING"
+    },
+    {
+      "ru": "ЛЕКАРСТВО",
+      "en": "MEDICINE"
+    },
+    {
+      "ru": "ФАБРИКА",
+      "en": "FACTORY"
+    },
+    {
+      "ru": "СПАГЕТТИ",
+      "en": "SPAGHETTI"
+    },
+    {
+      "ru": "ПИЦЦА",
+      "en": "PIZZA"
+    },
+    {
+      "ru": "СУШИ",
+      "en": "SUSHI"
+    },
+    {
+      "ru": "ГАМБУРГЕР",
+      "en": "HAMBURGER"
+    },
+    {
+      "ru": "КУРИЦА",
+      "en": "CHICKEN"
+    },
+    {
+      "ru": "КУРИНОЕ КРЫЛЫШКО",
+      "en": "CHICKEN WING"
+    },
+    {
+      "ru": "ПОВАР",
+      "en": "CHEF"
+    },
+    {
+      "ru": "ОТЕЦ",
+      "en": "FATHER"
+    },
+    {
+      "ru": "ПАРИЖ",
+      "en": "PARIS"
+    },
+    {
+      "ru": "СВАДЬБА",
+      "en": "WEDDING"
+    },
+    {
+      "ru": "КАМЕРА",
+      "en": "CAMERA"
+    },
+    {
+      "ru": "ПРОВОД",
+      "en": "WIRE"
+    },
+    {
+      "ru": "СОЗВЕЗДИЕ",
+      "en": "CONSTELLATION"
+    },
+    {
+      "ru": "ПУЛЬТ",
+      "en": "REMOTE CONTROL"
+    },
+    {
+      "ru": "ОФИЦИАНТ",
+      "en": "WAITER"
+    },
+    {
+      "ru": "ОГУРЕЦ",
+      "en": "CUCUMBER"
+    },
+    {
+      "ru": "ЗАКУСКА",
+      "en": "SNACK"
+    },
+    {
+      "ru": "БРОККОЛИ",
+      "en": "BROCCOLI"
+    },
+    {
+      "ru": "КОЛБАСА",
+      "en": "SAUSAGE"
+    },
+    {
+      "ru": "ЛИСТОВОЙ САЛАТ",
+      "en": "LETTUCE"
+    },
+    {
+      "ru": "СТЕЙК",
+      "en": "STEAK"
+    },
+    {
+      "ru": "ЗУБОЧИСТКА",
+      "en": "TOOTHPICK"
+    },
+    {
+      "ru": "ПОЦЕЛУЙ",
+      "en": "KISS"
+    },
+    {
+      "ru": "БРЕКЕТЫ",
+      "en": "BRACES"
+    },
+    {
+      "ru": "КРИК",
+      "en": "SCREAM"
+    },
+    {
+      "ru": "СТОМАТОЛОГ",
+      "en": "DENTIST"
+    },
+    {
+      "ru": "ЗУБНАЯ ПАСТА",
+      "en": "TOOTHPASTE"
+    },
+    {
+      "ru": "ЯЗЫК",
+      "en": "TONGUE"
+    },
+    {
+      "ru": "БАБА-ЯГА",
+      "en": "BABA YAGA"
+    },
+    {
+      "ru": "ЗОЛУШКА",
+      "en": "CINDERELLA"
+    },
+    {
+      "ru": "ГУБКА",
+      "en": "SPONGE"
+    },
+    {
+      "ru": "ЧЕБУРАШКА",
+      "en": "CHEBURASHKA"
+    },
+    {
+      "ru": "КРАН",
+      "en": "TAP"
+    },
+    {
+      "ru": "МИККИ МАУС",
+      "en": "MICKEY MOUSE"
+    },
+    {
+      "ru": "ПОЧТАЛЬОН",
+      "en": "POSTMAN"
+    },
+    {
+      "ru": "РЮКЗАК",
+      "en": "BACKPACK"
+    },
+    {
+      "ru": "ЧИПСЫ",
+      "en": "CHIPS"
+    },
+    {
+      "ru": "ГИППОПОТАМ",
+      "en": "HIPPOPOTAMUS"
+    },
+    {
+      "ru": "ЗАЩИТНИК",
+      "en": "DEFENDER"
+    },
+    {
+      "ru": "ПОПКОРН",
+      "en": "POPCORN"
+    },
+    {
+      "ru": "БУТЕРБРОД",
+      "en": "SANDWICH"
+    },
+    {
+      "ru": "БУМЕРАНГ",
+      "en": "BOOMERANG"
+    },
+    {
+      "ru": "МУСОРКА",
+      "en": "TRASH CAN"
+    },
+    {
+      "ru": "ТЕТРИС",
+      "en": "TETRIS"
+    },
+    {
+      "ru": "ОБЕЗЬЯНА",
+      "en": "MONKEY"
+    },
+    {
+      "ru": "АККОРДЕОН",
+      "en": "ACCORDION"
+    },
+    {
+      "ru": "ЛАМА",
+      "en": "LLAMA"
+    },
+    {
+      "ru": "ПАЗЛ",
+      "en": "PUZZLE"
+    },
+    {
+      "ru": "ПАНДА",
+      "en": "PANDA"
+    },
+    {
+      "ru": "АРФА",
+      "en": "HARP"
+    },
+    {
+      "ru": "ВАГОНЕТКА",
+      "en": "TROLLEY"
+    },
+    {
+      "ru": "СОСЕД",
+      "en": "NEIGHBOR"
+    },
+    {
+      "ru": "ИНТЕРНЕТ",
+      "en": "INTERNET"
+    },
+    {
+      "ru": "ЛУК",
+      "en": "BOW"
+    },
+    {
+      "ru": "СТЕПЛЕР",
+      "en": "STAPLER"
+    },
+    {
+      "ru": "ДЕНЬ РОЖДЕНИЯ",
+      "en": "BIRTHDAY"
+    },
+    {
+      "ru": "КОНДИЦИОНЕР",
+      "en": "AIR CONDITIONER"
+    },
+    {
+      "ru": "БЕЛОСНЕЖКА",
+      "en": "SNOW WHITE"
+    },
+    {
+      "ru": "СВИСТОК",
+      "en": "WHISTLE"
+    },
+    {
+      "ru": "УРАГАН",
+      "en": "HURRICANE"
+    },
+    {
+      "ru": "СНОУБОРД",
+      "en": "SNOWBOARD"
+    },
+    {
+      "ru": "ФЕН",
+      "en": "HAIR DRYER"
+    },
+    {
+      "ru": "ВЕНТИЛЯТОР",
+      "en": "FAN"
+    },
+    {
+      "ru": "АКВАЛАНГИСТ",
+      "en": "SCUBA DIVER"
+    },
+    {
+      "ru": "КАМЕНЬ",
+      "en": "STONE"
+    },
+    {
+      "ru": "ЗАСТЁЖКА-МОЛНИЯ",
+      "en": "ZIPPER"
+    },
+    {
+      "ru": "ЛАВА",
+      "en": "LAVA"
+    },
+    {
+      "ru": "ИЗБА",
+      "en": "HUT"
+    },
+    {
+      "ru": "АЛЬПИНИСТ",
+      "en": "CLIMBER"
+    },
+    {
+      "ru": "ПОХОД",
+      "en": "HIKING"
+    },
+    {
+      "ru": "СФИНКС",
+      "en": "SPHINX"
+    },
+    {
+      "ru": "ЛАБИРИНТ",
+      "en": "LABYRINTH"
+    },
+    {
+      "ru": "ПОПУГАИ",
+      "en": "PARROTS"
+    },
+    {
+      "ru": "ПЕШЕХОД",
+      "en": "PEDESTRIAN"
+    },
+    {
+      "ru": "ВЫКЛЮЧАТЕЛЬ",
+      "en": "SWITCH"
+    },
+    {
+      "ru": "ТРОЛЛЬ",
+      "en": "TROLL"
+    },
+    {
+      "ru": "СЧЁТЧИК",
+      "en": "COUNTER"
+    },
+    {
+      "ru": "ТАЙМЕР",
+      "en": "TIMER"
+    },
+    {
+      "ru": "ТЮРБАН",
+      "en": "TURBAN"
+    },
+    {
+      "ru": "СПИННИНГ",
+      "en": "SPINNING"
+    },
+    {
+      "ru": "ПАЛЬТО",
+      "en": "COAT"
+    },
+    {
+      "ru": "ПРАЧЕЧНАЯ",
+      "en": "LAUNDRY"
+    },
+    {
+      "ru": "НАКИДКА",
+      "en": "CLOAK"
+    },
+    {
+      "ru": "ДРАКОН",
+      "en": "DRAGON"
+    },
+    {
+      "ru": "КРЫСА",
+      "en": "RAT"
+    },
+    {
+      "ru": "ЩЕЛКУНЧИК",
+      "en": "NUTCRACKER"
+    },
+    {
+      "ru": "ДИНОЗАВР",
+      "en": "DINOSAUR"
+    },
+    {
+      "ru": "БЕЛКА",
+      "en": "SQUIRREL"
+    },
+    {
+      "ru": "МЫШЕЛОВКА",
+      "en": "MOUSE TRAP"
+    },
+    {
+      "ru": "ЛЕНИВЕЦ",
+      "en": "SLOTH"
+    },
+    {
+      "ru": "СОЛНЕЧНАЯ БАТАРЕЯ",
+      "en": "SOLAR PANEL"
+    },
+    {
+      "ru": "ПРИНЦЕССА",
+      "en": "PRINCESS"
+    },
+    {
+      "ru": "КРЕМЛЬ",
+      "en": "KREMLIN"
+    },
+    {
+      "ru": "КОРОЛЕВА",
+      "en": "QUEEN"
+    },
+    {
+      "ru": "ФЕХТОВАНИЕ",
+      "en": "FENCING"
+    },
+    {
+      "ru": "КОРОЛЬ",
+      "en": "KING"
+    },
+    {
+      "ru": "КВАРТИРА",
+      "en": "APARTMENT"
+    },
+    {
+      "ru": "ФЛЕЙТА",
+      "en": "FLUTE"
+    },
+    {
+      "ru": "ДВИГАТЕЛЬ",
+      "en": "ENGINE"
+    },
+    {
+      "ru": "САКСОФОН",
+      "en": "SAXOPHONE"
+    },
+    {
+      "ru": "ТРУБА",
+      "en": "TRUMPET"
+    },
+    {
+      "ru": "РОБОТ",
+      "en": "ROBOT"
+    },
+    {
+      "ru": "ЭКСКАВАТОР",
+      "en": "EXCAVATOR"
+    },
+    {
+      "ru": "БИНОКЛЬ",
+      "en": "BINOCULARS"
+    },
+    {
+      "ru": "НАРУЧНИКИ",
+      "en": "HANDCUFFS"
+    },
+    {
+      "ru": "ПРЫЖОК С ТРАМПЛИНА",
+      "en": "DIVING BOARD"
+    },
+    {
+      "ru": "КОНСЕРВЫ",
+      "en": "CANNED FOOD"
+    },
+    {
+      "ru": "ПОДЪЁМНИК",
+      "en": "LIFT"
+    },
+    {
+      "ru": "СКЕЛЕТ",
+      "en": "SKELETON"
+    },
+    {
+      "ru": "ПОЛИЦИЯ",
+      "en": "POLICE"
+    },
+    {
+      "ru": "ВОДНЫЕ ЛЫЖИ",
+      "en": "WATER SKIS"
+    },
+    {
+      "ru": "КУКОЛЬНЫЙ ДОМИК",
+      "en": "DOLLHOUSE"
+    },
+    {
+      "ru": "АВТОЗАПРАВКА",
+      "en": "GAS STATION"
+    },
+    {
+      "ru": "ВЕЛИКАН",
+      "en": "GIANT"
+    },
+    {
+      "ru": "ЭСКАЛАТОР",
+      "en": "ESCALATOR"
+    },
+    {
+      "ru": "КОПЬЁ",
+      "en": "SPEAR"
+    },
+    {
+      "ru": "ПИРСИНГ",
+      "en": "PIERCING"
+    },
+    {
+      "ru": "СЕКУНДОМЕР",
+      "en": "STOPWATCH"
+    },
+    {
+      "ru": "ГАРПУН",
+      "en": "HARPOON"
+    },
+    {
+      "ru": "ЛАЗЕР",
+      "en": "LASER"
+    },
+    {
+      "ru": "СОЛДАТ",
+      "en": "SOLDIER"
+    },
+    {
+      "ru": "КОЗЁЛ",
+      "en": "GOAT"
+    },
+    {
+      "ru": "ЗВЁЗДНЫЕ ВОЙНЫ",
+      "en": "STAR WARS"
+    },
+    {
+      "ru": "ОХРАННИК",
+      "en": "GUARD"
+    },
+    {
+      "ru": "ВОДЯНОЙ ПИСТОЛЕТ",
+      "en": "WATER GUN"
+    },
+    {
+      "ru": "ВЕРБЛЮД",
+      "en": "CAMEL"
+    },
+    {
+      "ru": "БАССЕЙН",
+      "en": "POOL"
+    },
+    {
+      "ru": "КАРТОФЕЛЬ",
+      "en": "POTATO"
+    },
+    {
+      "ru": "ПЫЛЕСОС",
+      "en": "VACUUM CLEANER"
+    },
+    {
+      "ru": "ГАРАЖ",
+      "en": "GARAGE"
+    },
+    {
+      "ru": "САНТЕХНИК",
+      "en": "PLUMBER"
+    },
+    {
+      "ru": "НАСТОЛЬНЫЙ ТЕННИС",
+      "en": "PING PONG"
+    },
+    {
+      "ru": "ПРИВИДЕНИЕ",
+      "en": "GHOST"
+    },
+    {
+      "ru": "ВЕДЬМА",
+      "en": "WITCH"
+    },
+    {
+      "ru": "ЗОМБИ",
+      "en": "ZOMBIE"
+    },
+    {
+      "ru": "ОСТРОВ",
+      "en": "ISLAND"
+    },
+    {
+      "ru": "АТЛАНТ",
+      "en": "ATLAS"
+    },
+    {
+      "ru": "КАРТА",
+      "en": "MAP"
+    },
+    {
+      "ru": "АМАЗОНКА",
+      "en": "AMAZON"
+    },
+    {
+      "ru": "ЗЕРКАЛО",
+      "en": "MIRROR"
+    },
+    {
+      "ru": "НАКЛОНЕННЫЙ ПРЕСС",
+      "en": "INCLINE PRESS"
+    },
+    {
+      "ru": "СЛЮНИ",
+      "en": "DROOL"
+    },
+    {
+      "ru": "НАСОС",
+      "en": "PUMP"
+    },
+    {
+      "ru": "МАССАЖ",
+      "en": "MASSAGE"
+    },
+    {
+      "ru": "ТАТУИРОВКА",
+      "en": "TATTOO"
+    },
+    {
+      "ru": "РЕНТГЕНОВСКИЙ СНИМОК",
+      "en": "X-RAY"
+    },
+    {
+      "ru": "БАСКЕТБОЛ",
+      "en": "BASKETBALL"
+    },
+    {
+      "ru": "ОГНЕТУШИТЕЛЬ",
+      "en": "FIRE EXTINGUISHER"
+    },
+    {
+      "ru": "КАЛИТКА",
+      "en": "GATE"
+    },
+    {
+      "ru": "ПОЖАРНАЯ МАШИНА",
+      "en": "FIRE TRUCK"
+    },
+    {
+      "ru": "ПЕСОЧНЫЙ ЗАМОК",
+      "en": "SANDCASTLE"
+    },
+    {
+      "ru": "РОВ",
+      "en": "MOAT"
+    },
+    {
+      "ru": "САЛЮТ",
+      "en": "FIREWORKS"
+    },
+    {
+      "ru": "ЭЛЕКТРОМОБИЛЬ",
+      "en": "ELECTRIC CAR"
+    },
+    {
+      "ru": "СТИРАЛЬНАЯ МАШИНА",
+      "en": "WASHING MACHINE"
+    },
+    {
+      "ru": "ТРАНСПОРТ",
+      "en": "TRANSPORT"
+    },
+    {
+      "ru": "КАРАВАН",
+      "en": "CARAVAN"
+    },
+    {
+      "ru": "ТАКСИ",
+      "en": "TAXI"
+    },
+    {
+      "ru": "ДТП",
+      "en": "CAR ACCIDENT"
+    },
+    {
+      "ru": "ВОЛЕЙБОЛ",
+      "en": "VOLLEYBALL"
+    },
+    {
+      "ru": "ВОДНОЕ ПОЛО",
+      "en": "WATER POLO"
+    },
+    {
+      "ru": "БАДМИНТОН",
+      "en": "BADMINTON"
+    },
+    {
+      "ru": "БЕНГАЛЬСКИЕ ОГНИ",
+      "en": "SPARKLERS"
+    },
+    {
+      "ru": "ХОККЕЙ",
+      "en": "HOCKEY"
+    },
+    {
+      "ru": "МЕДАЛЬОН",
+      "en": "MEDALLION"
+    },
+    {
+      "ru": "ЛЕТУЧАЯ МЫШЬ",
+      "en": "BAT"
+    },
+    {
+      "ru": "БЭТМЕН",
+      "en": "BATMAN"
+    },
+    {
+      "ru": "ФАНАТ",
+      "en": "FAN"
+    },
+    {
+      "ru": "ДРАКУЛА",
+      "en": "DRACULA"
+    },
+    {
+      "ru": "СУПЕРМЕН",
+      "en": "SUPERMAN"
+    },
+    {
+      "ru": "ПЕЛИКАН",
+      "en": "PELICAN"
+    },
+    {
+      "ru": "ЧЕЛОВЕК-ПАУК",
+      "en": "SPIDERMAN"
+    },
+    {
+      "ru": "СТАДИОН",
+      "en": "STADIUM"
+    },
+    {
+      "ru": "ДОЖДЬ",
+      "en": "RAIN"
+    },
+    {
+      "ru": "РЕКА",
+      "en": "RIVER"
+    },
+    {
+      "ru": "ИГРА",
+      "en": "GAME"
+    },
+    {
+      "ru": "ВОДОПАД",
+      "en": "WATERFALL"
+    },
+    {
+      "ru": "ОЗЕРО",
+      "en": "LAKE"
+    },
+    {
+      "ru": "ФУТБОЛ",
+      "en": "SOCCER"
+    },
+    {
+      "ru": "ПЛОТИНА",
+      "en": "DAM"
+    },
+    {
+      "ru": "ВИНОГРАД",
+      "en": "GRAPES"
+    },
+    {
+      "ru": "РУСАЛКА",
+      "en": "MERMAID"
+    },
+    {
+      "ru": "РУИНЫ",
+      "en": "RUINS"
+    },
+    {
+      "ru": "ПЕСОЧНИЦА",
+      "en": "SANDBOX"
+    },
+    {
+      "ru": "ПАРАД",
+      "en": "PARADE"
+    },
+    {
+      "ru": "НИЖНЕЕ БЕЛЬЁ",
+      "en": "UNDERWEAR"
+    },
+    {
+      "ru": "ТРЁХКОЛЁСНЫЙ ВЕЛОСИПЕД",
+      "en": "TRICYCLE"
+    },
+    {
+      "ru": "МОРСКОЙ КОНЁК",
+      "en": "SEAHORSE"
+    },
+    {
+      "ru": "ЗОЛОТАЯ РЫБКА",
+      "en": "GOLDFISH"
+    },
+    {
+      "ru": "ПРИШЕЛЕЦ",
+      "en": "ALIEN"
+    },
+    {
+      "ru": "ТЮЛЕНЬ",
+      "en": "SEAL"
+    },
+    {
+      "ru": "МЕДУЗА",
+      "en": "JELLYFISH"
+    },
+    {
+      "ru": "НЛО",
+      "en": "UFO"
+    },
+    {
+      "ru": "ДЕЛЬФИН",
+      "en": "DOLPHIN"
+    },
+    {
+      "ru": "УЛИТКА",
+      "en": "SNAIL"
+    },
+    {
+      "ru": "ПОЕЗД",
+      "en": "TRAIN"
+    },
+    {
+      "ru": "КРАБ",
+      "en": "CRAB"
+    },
+    {
+      "ru": "СТАНЦИЯ",
+      "en": "STATION"
+    },
+    {
+      "ru": "КРЕВЕТКА",
+      "en": "SHRIMP"
+    },
+    {
+      "ru": "ТРАМВАЙ",
+      "en": "TRAM"
+    },
+    {
+      "ru": "МЕТРОПОЛИТЕН",
+      "en": "SUBWAY"
+    },
+    {
+      "ru": "ГОЛУБЬ",
+      "en": "PIGEON"
+    },
+    {
+      "ru": "ОРЁЛ",
+      "en": "EAGLE"
+    },
+    {
+      "ru": "ШАХТА",
+      "en": "MINE"
+    },
+    {
+      "ru": "ГНЕЗДО",
+      "en": "NEST"
+    },
+    {
+      "ru": "ЧАЙКА",
+      "en": "SEAGULL"
+    },
+    {
+      "ru": "ХОМЯК",
+      "en": "HAMSTER"
+    },
+    {
+      "ru": "ПЕЩЕРА",
+      "en": "CAVE"
+    },
+    {
+      "ru": "ЖУК",
+      "en": "BEETLE"
+    },
+    {
+      "ru": "КОМАР",
+      "en": "MOSQUITO"
+    },
+    {
+      "ru": "ДИСКО-ШАР",
+      "en": "DISCO BALL"
+    },
+    {
+      "ru": "ТИТАНИК",
+      "en": "TITANIC"
+    },
+    {
+      "ru": "БАБОЧКА",
+      "en": "BUTTERFLY"
+    },
+    {
+      "ru": "МУРАВЕЙНИК",
+      "en": "ANT HILL"
+    },
+    {
+      "ru": "КУЗНЕЧИК",
+      "en": "GRASSHOPPER"
+    },
+    {
+      "ru": "КОРОВА",
+      "en": "COW"
+    },
+    {
+      "ru": "ВОР",
+      "en": "THIEF"
+    },
+    {
+      "ru": "ОЛЕНЬ",
+      "en": "DEER"
+    },
+    {
+      "ru": "КАССОВЫЙ АППАРАТ",
+      "en": "CASH REGISTER"
+    },
+    {
+      "ru": "БУМАЖНИК",
+      "en": "WALLET"
+    },
+    {
+      "ru": "ЕНОТ",
+      "en": "RACCOON"
+    },
+    {
+      "ru": "ЛОСЬ",
+      "en": "MOOSE"
+    },
+    {
+      "ru": "ТЁРКА",
+      "en": "GRATER"
+    },
+    {
+      "ru": "ТОСТ",
+      "en": "TOAST"
+    },
+    {
+      "ru": "СКАТЕРТЬ",
+      "en": "TABLECLOTH"
+    },
+    {
+      "ru": "САЛФЕТКА",
+      "en": "NAPKIN"
+    },
+    {
+      "ru": "САЛУН",
+      "en": "SALOON"
+    },
+    {
+      "ru": "КУХНЯ",
+      "en": "KITCHEN"
+    },
+    {
+      "ru": "ХОЛОДИЛЬНИК",
+      "en": "FRIDGE"
+    },
+    {
+      "ru": "КРЕСЛО-КАЧАЛКА",
+      "en": "ROCKING CHAIR"
+    },
+    {
+      "ru": "КНИГА",
+      "en": "BOOK"
+    },
+    {
+      "ru": "ШТОРЫ",
+      "en": "CURTAINS"
+    },
+    {
+      "ru": "КОМПЬЮТЕР",
+      "en": "COMPUTER"
+    },
+    {
+      "ru": "КНИЖНЫЙ ЧЕРВЬ",
+      "en": "BOOKWORM"
+    },
+    {
+      "ru": "ЖУРНАЛ",
+      "en": "MAGAZINE"
+    },
+    {
+      "ru": "ПРИНТЕР",
+      "en": "PRINTER"
+    },
+    {
+      "ru": "ШОКОЛАД",
+      "en": "CHOCOLATE"
+    },
+    {
+      "ru": "МОСКВА",
+      "en": "MOSCOW"
+    },
+    {
+      "ru": "ЖВАЧКА",
+      "en": "CHEWING GUM"
+    },
+    {
+      "ru": "МАГНИТ",
+      "en": "MAGNET"
+    },
+    {
+      "ru": "ГРУЗОВИК",
+      "en": "TRUCK"
+    },
+    {
+      "ru": "ЗООПАРК",
+      "en": "ZOO"
+    },
+    {
+      "ru": "РОССИЯ",
+      "en": "RUSSIA"
+    },
+    {
+      "ru": "ВАННА",
+      "en": "BATHTUB"
+    },
+    {
+      "ru": "ТЕЛЕФОННАЯ БУДКА",
+      "en": "PHONE BOOTH"
+    },
+    {
+      "ru": "ДУШ",
+      "en": "SHOWER"
+    },
+    {
+      "ru": "ДЖАКУЗИ",
+      "en": "JACUZZI"
+    },
+    {
+      "ru": "ПОЛОТЕНЦЕ",
+      "en": "TOWEL"
+    },
+    {
+      "ru": "СЕЛФИ",
+      "en": "SELFIE"
+    },
+    {
+      "ru": "ПОКЕМОН",
+      "en": "POKEMON"
+    },
+    {
+      "ru": "КОЛОДЕЦ",
+      "en": "WELL"
+    },
+    {
+      "ru": "ВЕРТОЛЁТ",
+      "en": "HELICOPTER"
+    },
+    {
+      "ru": "ФЕРМА",
+      "en": "FARM"
+    },
+    {
+      "ru": "ПИЛОТ",
+      "en": "PILOT"
+    },
+    {
+      "ru": "САРАЙ",
+      "en": "BARN"
+    },
+    {
+      "ru": "ДРОН",
+      "en": "DRONE"
+    },
+    {
+      "ru": "ДИРИЖАБЛЬ",
+      "en": "BLIMP"
+    },
+    {
+      "ru": "СЕМЕЧКО",
+      "en": "SEED"
+    },
+    {
+      "ru": "КУКУРУЗА",
+      "en": "CORN"
+    },
+    {
+      "ru": "КОРА",
+      "en": "BARK"
+    },
+    {
+      "ru": "ЗАВТРАК",
+      "en": "BREAKFAST"
+    },
+    {
+      "ru": "ТЕАТР",
+      "en": "THEATER"
+    },
+    {
+      "ru": "РУЛЕТ",
+      "en": "ROLL"
+    },
+    {
+      "ru": "ХЛЕБ",
+      "en": "BREAD"
+    },
+    {
+      "ru": "МУШКЕТЁР",
+      "en": "MUSKETEER"
+    },
+    {
+      "ru": "СУНДУК",
+      "en": "CHEST"
+    },
+    {
+      "ru": "ПИРАТ",
+      "en": "PIRATE"
+    },
+    {
+      "ru": "МОРЩИНЫ",
+      "en": "WRINKLES"
+    },
+    {
+      "ru": "КАПИТАН",
+      "en": "CAPTAIN"
+    },
+    {
+      "ru": "ПИРАТСКИЙ КОРАБЛЬ",
+      "en": "PIRATE SHIP"
+    },
+    {
+      "ru": "ТОТЕМ",
+      "en": "TOTEM"
+    },
+    {
+      "ru": "ДАРТС",
+      "en": "DARTS"
+    },
+    {
+      "ru": "АКВАПАРК",
+      "en": "WATER PARK"
+    },
+    {
+      "ru": "МЫЛО",
+      "en": "SOAP"
+    },
+    {
+      "ru": "ДОКТОР",
+      "en": "DOCTOR"
+    },
+    {
+      "ru": "ГОРКА",
+      "en": "SLIDE"
+    },
+    {
+      "ru": "ШАМПУНЬ",
+      "en": "SHAMPOO"
+    },
+    {
+      "ru": "МЕДСЕСТРА",
+      "en": "NURSE"
+    },
+    {
+      "ru": "СЕВЕРНЫЙ МЕДВЕДЬ",
+      "en": "POLAR BEAR"
+    },
+    {
+      "ru": "ПУШКА",
+      "en": "CANNON"
+    },
+    {
+      "ru": "МЁД",
+      "en": "HONEY"
+    },
+    {
+      "ru": "ЛОНДОН",
+      "en": "LONDON"
+    },
+    {
+      "ru": "МЕДВЕДЬ",
+      "en": "BEAR"
+    },
+    {
+      "ru": "БОМБА",
+      "en": "BOMB"
+    },
+    {
+      "ru": "КЕНГУРУ",
+      "en": "KANGAROO"
+    }
+  ]
+}

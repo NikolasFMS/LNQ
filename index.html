@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>LINQ: Найди шпиона</title>
+    <meta
+      name="description"
+      content="Приложение для настольной игры LINQ."
+    />
+    <meta name="theme-color" content="#F2EFE9" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="LINQ Шпион" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <meta property="og:title" content="LINQ: Найди шпиона" />
+    <meta
+      property="og:description"
+      content="Приложение для настольной игры LINQ."
+    />
+    <meta property="og:image" content="./pwa-512x512.png" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="LINQ: Найди шпиона" />
+    <meta
+      name="twitter:description"
+      content="Приложение для настольной игры LINQ."
+    />
+    <meta name="twitter:image" content="./pwa-512x512.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var raw =
+            localStorage.getItem('linq_najdi_shpiona_v1_config') ||
+            localStorage.getItem('linq-config-v1');
+          var theme = raw ? JSON.parse(raw).theme : 'light';
+          var isDark = theme === 'dark';
+          document.documentElement.classList.toggle('dark', isDark);
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0F1218' : '#F2EFE9');
+          var metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (metaApple) metaApple.setAttribute('content', isDark ? 'black-translucent' : 'default');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

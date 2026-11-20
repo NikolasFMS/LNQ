@@ -1,0 +1,26 @@
+{
+  "files": [
+    "00-dictionary-decripto-en.json",
+    "01-classic-linq.json",
+    "01-dictionary-codenames-gagagames-ru.json",
+    "02-dictionary-codenames-en.json",
+    "02-noir-espionage.json",
+    "03-dictionary-codenames-duet-en.json",
+    "03-double-meaning.json",
+    "04-dictionary-codenames-undercover-ru.json",
+    "04-linq-cards.json",
+    "05-dictionary-codenames-undercover-en.json",
+    "06-dictionary-pard-ru.json",
+    "07-dictionary-vpupkin-ru.json",
+    "08-dictionary-ivanzavorin-ru.json",
+    "09-dictionary-denull-ru.json",
+    "10-dictionary-denull-18-ru.json",
+    "11-dictionary-denull-en.json",
+    "12-dictionary-denull-18-en.json",
+    "13-dictionary-esperanto.json",
+    "14-dictionary-doodledash-ru.json",
+    "15-dictionary-justone.json",
+    "16-dictionary-soclover-en.json",
+    "17-dictionary-lowink-ru.json"
+  ]
+}
