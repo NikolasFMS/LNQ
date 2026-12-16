@@ -1,11 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#0F1218"/>
-  <rect x="36" y="36" width="440" height="440" rx="84" fill="#171C26" stroke="#2B3445" stroke-width="6"/>
-  <rect x="116" y="136" width="280" height="240" rx="28" fill="#F6F3EC"/>
-  <rect x="148" y="172" width="128" height="26" rx="8" fill="#E03E2D"/>
-  <rect x="148" y="220" width="216" height="20" rx="6" fill="#14171F" opacity="0.85"/>
-  <rect x="148" y="258" width="172" height="20" rx="6" fill="#14171F" opacity="0.45"/>
-  <circle cx="342" cy="318" r="56" fill="#E03E2D"/>
-  <circle cx="342" cy="318" r="24" fill="#F6F3EC"/>
-  <circle cx="342" cy="318" r="10" fill="#0F1218"/>
+  <rect width="512" height="512" rx="112" fill="#0F1521"/>
+  <path d="M72 112V72H112M440 112V72H400M72 400V440H112M440 400V440H400" stroke="#334155" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Interlocking Spy Link Eye -->
+  <g transform="rotate(-45 256 256)">
+    <rect x="116" y="182" width="188" height="148" rx="74" stroke="#F8FAFC" stroke-width="26"/>
+    <rect x="208" y="182" width="188" height="148" rx="74" stroke="#2563EB" stroke-width="26"/>
+    <path d="M226 182H258" stroke="#0F1521" stroke-width="38"/>
+    <path d="M208 182H284" stroke="#F8FAFC" stroke-width="26" stroke-linecap="round"/>
+  </g>
+  <!-- Crimson Aperture Lens -->
+  <circle cx="256" cy="256" r="56" fill="#0F1521"/>
+  <circle cx="256" cy="256" r="44" fill="#EF4444"/>
+  <circle cx="256" cy="256" r="21" fill="#0F1521"/>
+  <path d="M256 212L269 240M294 234L274 256M294 278L266 271M256 300L243 272M218 278L238 256M218 234L246 241" stroke="#0F1521" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="268" cy="244" r="6" fill="#FFFFFF"/>
 </svg>

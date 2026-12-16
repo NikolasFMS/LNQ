@@ -8,14 +8,16 @@
       name="description"
       content="Приложение для настольной игры LINQ."
     />
-    <meta name="theme-color" content="#F2EFE9" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="theme-color" content="#F4F5F7" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="LINQ Шпион" />
+    <meta name="apple-mobile-web-app-title" content="LINQ" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./pwa-192x192.png" />
     <meta property="og:title" content="LINQ: Найди шпиона" />
     <meta
       property="og:description"
@@ -33,7 +35,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
     <script>
@@ -42,11 +44,14 @@
           var raw =
             localStorage.getItem('linq_najdi_shpiona_v1_config') ||
             localStorage.getItem('linq-config-v1');
-          var theme = raw ? JSON.parse(raw).theme : 'light';
-          var isDark = theme === 'dark';
+          var cfg = raw ? JSON.parse(raw) : {};
+          var isDark = cfg.theme === 'dark';
           document.documentElement.classList.toggle('dark', isDark);
+          if (cfg.uiLang === 'en') {
+            document.documentElement.lang = 'en';
+          }
           var metaTheme = document.querySelector('meta[name="theme-color"]');
-          if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0F1218' : '#F2EFE9');
+          if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0B0F17' : '#F4F5F7');
           var metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
           if (metaApple) metaApple.setAttribute('content', isDark ? 'black-translucent' : 'default');
         } catch (e) {}

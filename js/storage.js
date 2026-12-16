@@ -7,6 +7,7 @@ export const STORAGE_KEYS = {
   CUSTOM_PACKS: `${APP_ID}_custom_packs`,
   ACTIVE_SESSION: `${APP_ID}_active_session`,
   TIMER_STATE: `${APP_ID}_timer_state`,
+  USED_WORDS: `${APP_ID}_used_words`,
 };
 
 export function readStorageJson(key, legacyKey) {

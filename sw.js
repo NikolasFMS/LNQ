@@ -1,5 +1,5 @@
 const APP_CACHE_PREFIX = 'linq-najdi-shpiona-v1';
-const CACHE_VERSION = '2026-11-20-1';
+const CACHE_VERSION = '2026-12-15-2';
 const SCOPE_KEY = encodeURIComponent(self.registration.scope || './');
 const STATIC_CACHE = `${APP_CACHE_PREFIX}-static-${CACHE_VERSION}-${SCOPE_KEY}`;
 const FONTS_CACHE = `${APP_CACHE_PREFIX}-fonts-${CACHE_VERSION}`;
@@ -17,11 +17,13 @@ const PRECACHE_URLS = [
   './js/app.js',
   './js/characters.js',
   './js/gameLogic.js',
+  './js/i18n.js',
   './js/icons.js',
   './js/pwa.js',
   './js/sound.js',
   './js/storage.js',
   './js/timer.js',
+  './js/wakeLock.js',
   './js/wordPacks.js',
   './word-packs/index.json',
   './word-packs/00-dictionary-decripto-en.json',
@@ -50,21 +52,24 @@ const PRECACHE_URLS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(STATIC_CACHE).then(async (cache) => {
-      await Promise.all(
-        PRECACHE_URLS.map(async (url) => {
-          try {
-            const req = new Request(url, { cache: 'reload' });
-            const res = await fetch(req);
-            if (res.ok) {
-              await cache.put(url, res);
+    caches
+      .open(STATIC_CACHE)
+      .then(async (cache) => {
+        await Promise.all(
+          PRECACHE_URLS.map(async (url) => {
+            try {
+              const req = new Request(url, { cache: 'reload' });
+              const res = await fetch(req);
+              if (res.ok) {
+                await cache.put(url, res);
+              }
+            } catch {
+              // Ignore individual precache failure if offline during reinstall
             }
-          } catch {
-            // Ignore individual precache failure if offline during reinstall
-          }
-        })
-      );
-    }).then(() => self.skipWaiting())
+          })
+        );
+      })
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -94,7 +99,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Cache Google Fonts stylesheets & font files safely under our own prefix
+  // Cache Google Fonts stylesheets & font files under our own isolated prefix
   if (url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com') {
     event.respondWith(
       caches.open(FONTS_CACHE).then(async (cache) => {
@@ -114,7 +119,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Only handle same-origin requests within our own registration scope
+  // Strictly handle same-origin requests within this app's exact scope
   if (url.origin !== self.location.origin) return;
   if (!url.href.startsWith(self.registration.scope)) return;
 

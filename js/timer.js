@@ -223,21 +223,22 @@ export class TimerController {
 
   render() {
     if (!this.container || !this.props || !this.state) return;
-    const label = this.props.label || 'Таймер хода';
+    const label = this.props.label || 'Timer';
+    const plusText = this.props.uiLang === 'en' ? '+15s' : '+15с';
     this.container.innerHTML = `
-      <div class="card">
-        <div class="card-header-row" style="align-items:center;">
-          <div>
-            <div class="eyebrow">${label}</div>
-            <div style="margin-top:0.25rem;display:flex;align-items:baseline;gap:0.65rem;">
-              <span data-timer-digits class="timer-display">00:00</span>
-              <span data-timer-status style="font-size:0.75rem;font-weight:600;"></span>
+      <div class="timer-module">
+        <div class="timer-module-top">
+          <div class="timer-readout">
+            <div class="meta-line">${label}</div>
+            <div class="timer-digits-row">
+              <span data-timer-digits class="timer-display tabular-nums">00:00</span>
+              <span data-timer-status class="timer-status-text"></span>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:0.5rem;">
-            <button type="button" data-timer-toggle class="btn btn-muted" style="min-width:44px;padding:0;" aria-label="Запустить или поставить на паузу"></button>
-            <button type="button" data-timer-plus class="btn btn-muted btn-sm" style="min-height:44px;" aria-label="Добавить 15 секунд" title="Добавить 15 секунд">${icon('plus')} 15с</button>
-            <button type="button" data-timer-reset class="btn btn-muted" style="min-width:44px;padding:0;" aria-label="Сбросить таймер" title="Сбросить таймер">${icon('rotateCcw')}</button>
+          <div class="timer-controls">
+            <button type="button" data-timer-toggle class="icon-btn icon-btn-subtle" aria-label="Play / Pause"></button>
+            <button type="button" data-timer-plus class="btn btn-subtle btn-xs font-mono" aria-label="${plusText}">${plusText}</button>
+            <button type="button" data-timer-reset class="icon-btn icon-btn-subtle" aria-label="Reset">${icon('rotateCcw')}</button>
           </div>
         </div>
         <div class="timer-bar-track">
@@ -354,7 +355,7 @@ export class TimerController {
   }
 
   updateDisplay() {
-    if (!this.container || !this.state) return;
+    if (!this.container || !this.state || !this.props) return;
     const digitsEl = this.container.querySelector('[data-timer-digits]');
     const statusEl = this.container.querySelector('[data-timer-status]');
     const toggleEl = this.container.querySelector('[data-timer-toggle]');
@@ -369,26 +370,20 @@ export class TimerController {
     const isExpired = secsLeft === 0;
     const isWarning = secsLeft > 0 && secsLeft <= 10;
 
-    digitsEl.style.color = isExpired
-      ? 'var(--accent-red-text)'
-      : isWarning
-        ? 'var(--accent-amber-strong)'
-        : 'var(--text-primary)';
+    digitsEl.className = `timer-display tabular-nums${isExpired ? ' is-expired' : isWarning ? ' is-warn' : ''}`;
 
     if (isExpired) {
-      statusEl.textContent = 'Время вышло';
-      statusEl.style.color = 'var(--accent-red-text)';
+      statusEl.textContent = this.props.expiredText || 'Время вышло';
+      statusEl.className = 'timer-status-text is-expired';
     } else if (isWarning) {
-      statusEl.textContent = 'Пора записывать';
-      statusEl.style.color = 'var(--accent-amber-strong)';
+      statusEl.textContent = this.props.warningText || 'Пора писать';
+      statusEl.className = 'timer-status-text is-warn';
     } else {
       statusEl.textContent = '';
+      statusEl.className = 'timer-status-text';
     }
 
     toggleEl.innerHTML = this.state.running ? icon('pause') : icon('play');
-    toggleEl.setAttribute('aria-label', this.state.running ? 'Пауза' : 'Запустить таймер');
-    toggleEl.setAttribute('title', this.state.running ? 'Пауза' : 'Запустить');
-
     const ratio = Math.min(1, Math.max(0, secsLeft / Math.max(1, this.state.maxSeconds)));
     barEl.style.transform = `scaleX(${ratio})`;
     barEl.className = `timer-bar-fill${isExpired ? ' expired' : isWarning ? ' warn' : ''}`;

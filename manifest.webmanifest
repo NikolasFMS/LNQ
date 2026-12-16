@@ -1,14 +1,15 @@
 {
   "id": "./?app=linq-najdi-shpiona-v1",
   "name": "LINQ: Найди шпиона",
-  "short_name": "LINQ Шпион",
-  "description": "Автономное приложение-ведущий для настольной игры LINQ: роли, пароли (RU/EN), подсказки и таймер.",
+  "short_name": "LINQ",
+  "description": "Автономная мобильная игра LINQ: тайные роли, пароли (RU/EN), таймер и очки без интернета.",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F2EFE9",
-  "theme_color": "#F2EFE9",
+  "orientation": "portrait",
+  "background_color": "#0B0F17",
+  "theme_color": "#F4F5F7",
   "icons": [
     {
       "src": "./pwa-192x192.png",

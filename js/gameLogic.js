@@ -41,6 +41,32 @@ export function isWordUsed(word, usedWordKeys, languageMode) {
   return usedWordKeys.has(ruKey) || usedWordKeys.has(enKey);
 }
 
+export function getDeckStats(packs, selectedPackIds, usedWordKeys, languageMode = 'BOTH') {
+  const activePacks = packs.filter((p) => selectedPackIds.includes(p.id));
+  const poolPacks = activePacks.length > 0 ? activePacks : packs;
+  let total = 0;
+  let remaining = 0;
+  for (const pack of poolPacks) {
+    for (const word of pack.words) {
+      total += 1;
+      if (!isWordUsed(word, usedWordKeys, languageMode)) {
+        remaining += 1;
+      }
+    }
+  }
+  return { total, remaining, used: Math.max(0, total - remaining) };
+}
+
+export function getPackRemainingCount(pack, usedWordKeys, languageMode = 'BOTH') {
+  let remaining = 0;
+  for (const word of pack.words) {
+    if (!isWordUsed(word, usedWordKeys, languageMode)) {
+      remaining += 1;
+    }
+  }
+  return remaining;
+}
+
 export function pickRandomWord(
   packs,
   selectedPackIds,
@@ -54,7 +80,7 @@ export function pickRandomWord(
   const combined = [];
   for (const pack of poolPacks) {
     for (const word of pack.words) {
-      combined.push({ word, packTitle: pack.title });
+      combined.push({ word, packTitle: pack.title, packTitleEn: pack.titleEn || pack.title });
     }
   }
 
@@ -62,14 +88,23 @@ export function pickRandomWord(
     return {
       word: { ru: 'молоток', en: 'hammer' },
       packTitle: 'Базовый набор',
+      packTitleEn: 'Core Pack',
       poolReset: false,
+      resetPoolKeys: [],
     };
   }
 
   const unused = combined.filter((item) => !isWordUsed(item.word, usedWordKeys, languageMode));
   if (unused.length > 0) {
     const idx = Math.floor(Math.random() * unused.length);
-    return { ...unused[idx], poolReset: false };
+    return { ...unused[idx], poolReset: false, resetPoolKeys: [] };
+  }
+
+  const resetPoolKeys = [];
+  for (const item of combined) {
+    for (const key of getWordKeys(item.word)) {
+      resetPoolKeys.push(key);
+    }
   }
 
   const withoutImmediateRepeat =
@@ -83,7 +118,7 @@ export function pickRandomWord(
 
   const candidates = withoutImmediateRepeat.length > 0 ? withoutImmediateRepeat : combined;
   const idx = Math.floor(Math.random() * candidates.length);
-  return { ...candidates[idx], poolReset: true };
+  return { ...candidates[idx], poolReset: true, resetPoolKeys };
 }
 
 function buildRandomDerangement(items) {
@@ -105,7 +140,10 @@ function buildRandomDerangement(items) {
   return items.map((_, idx) => items[(idx + shift) % n]);
 }
 
-export function pluralizePoints(count) {
+export function pluralizePoints(count, uiLang = 'ru') {
+  if (uiLang === 'en') {
+    return Math.abs(count) === 1 ? 'point' : 'points';
+  }
   const mod100 = Math.abs(count) % 100;
   const mod10 = mod100 % 10;
   if (mod100 >= 11 && mod100 <= 19) return 'очков';
@@ -123,7 +161,7 @@ export function generateRoundState({
   usedWordKeys,
   lastPassword,
 }) {
-  const { word, packTitle, poolReset } = pickRandomWord(
+  const { word, packTitle, packTitleEn, poolReset, resetPoolKeys } = pickRandomWord(
     packs,
     config.selectedPackIds,
     usedWordKeys,
@@ -173,6 +211,7 @@ export function generateRoundState({
 
   const missionConstraint = config.enableMissionLeaders
     ? {
+        leaderCharId: leaderChar.id,
         leaderName: formatPlayerLabel(firstPlayer),
         leaderCharacterName: leaderChar.name,
         leaderBio: leaderChar.bio,
@@ -189,17 +228,20 @@ export function generateRoundState({
 
   return {
     poolReset,
+    resetPoolKeys,
     round: {
       roundId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       roundNumber,
       firstPlayerIndex: safeFirstIdx,
       password: word,
       packTitle,
+      packTitleEn,
       spyPlayerIds,
       citizenHints,
       citizenHintAnchorId,
       missionLeaderId: config.enableMissionLeaders ? firstPlayer.id : null,
       missionConstraint,
+      missionAcknowledged: !config.enableMissionLeaders,
       revealIndex: 0,
       encodingCircle: 1,
       encodingTurnOffset: 0,

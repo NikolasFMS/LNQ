@@ -2,10 +2,14 @@ import { CHARACTERS, UNUSED_NOTEBOOK_ID } from './characters.js';
 import {
   buildAllSeats,
   generateRoundState,
+  getDeckStats,
+  getPackRemainingCount,
   getWordKeys,
+  isWordUsed,
   pluralizePoints,
 } from './gameLogic.js';
-import { icon } from './icons.js';
+import { CHARACTER_I18N_EN, getT } from './i18n.js';
+import { brandEmblem, icon } from './icons.js';
 import {
   getPWAState,
   initPWA,
@@ -23,13 +27,18 @@ import {
   feedbackVictory,
 } from './sound.js';
 import {
-  APP_ID,
   readStorageJson,
   removeStorageKey,
   STORAGE_KEYS,
   writeStorageJson,
 } from './storage.js';
 import { TimerController } from './timer.js';
+import {
+  getWakeLockState,
+  initWakeLock,
+  setWakeLockEnabled,
+  subscribeWakeLock,
+} from './wakeLock.js';
 import {
   deleteCustomPackFromStorage,
   loadStaticWordPacks,
@@ -45,13 +54,26 @@ const DEFAULT_CONFIG = {
   timerSeconds: 45,
   targetScore: 3,
   languageMode: 'BOTH',
+  uiLang: 'ru',
   soundEnabled: true,
   vibrationEnabled: true,
   theme: 'light',
+  keepScreenAwake: true,
+  reloadGuard: true,
 };
 
 const DEFAULT_CHARACTER_NAMES = new Set(CHARACTERS.map((c) => c.name.toLowerCase()));
-const HOLD_DURATION_MS = 700;
+const HOLD_DURATION_MS = 650;
+
+const GAME_PAGES = new Set([
+  'MISSION_BRIEF',
+  'PASS_REVEAL',
+  'ENCODING',
+  'VOTING',
+  'ROUND_REVEAL',
+  'ROUND_SCORING',
+  'MATCH_VICTORY',
+]);
 
 function esc(value) {
   return String(value ?? '')
@@ -65,7 +87,26 @@ function esc(value) {
 function loadInitialSession() {
   const saved = readStorageJson(STORAGE_KEYS.ACTIVE_SESSION);
   if (!saved || !saved.round) return null;
+  // Migrate legacy ROUND_RESULT page name if present
+  if (saved.currentPage === 'ROUND_RESULT') saved.currentPage = 'ROUND_SCORING';
+  if (saved.resumePage === 'ROUND_RESULT') saved.resumePage = 'ROUND_SCORING';
   return saved;
+}
+
+function loadInitialUsedWords(session) {
+  const persistent = readStorageJson(STORAGE_KEYS.USED_WORDS);
+  const set = new Set();
+  if (Array.isArray(persistent)) {
+    for (const k of persistent) {
+      if (typeof k === 'string') set.add(k);
+    }
+  }
+  if (Array.isArray(session?.usedWordKeys)) {
+    for (const k of session.usedWordKeys) {
+      if (typeof k === 'string') set.add(k);
+    }
+  }
+  return set;
 }
 
 const initialSession = loadInitialSession();
@@ -74,7 +115,6 @@ const state = {
   packs: [],
   packsLoading: true,
   packFeedback: null,
-  expandedPackId: null,
 
   config: (() => {
     const saved = readStorageJson(STORAGE_KEYS.CONFIG, 'linq-config-v1');
@@ -99,28 +139,73 @@ const state = {
     return [];
   })(),
 
-  currentPage: initialSession?.round ? initialSession.currentPage || 'PASS_REVEAL' : 'PLAYERS_SETUP',
-  resumePage: initialSession?.round ? initialSession.resumePage || 'PASS_REVEAL' : 'PLAYERS_SETUP',
+  usedWordKeys: loadInitialUsedWords(initialSession),
   round: initialSession?.round ?? null,
-  usedWordKeys: new Set(initialSession?.usedWordKeys ?? []),
+  currentPage: (() => {
+    if (initialSession?.round) {
+      if (initialSession.currentPage === 'HOME') return 'HOME';
+      if (GAME_PAGES.has(initialSession.currentPage)) return initialSession.currentPage;
+      if (GAME_PAGES.has(initialSession.resumePage)) return initialSession.resumePage;
+      return 'PASS_REVEAL';
+    }
+    return 'HOME';
+  })(),
+  resumePage: (() => {
+    if (initialSession?.round) {
+      if (GAME_PAGES.has(initialSession.resumePage)) return initialSession.resumePage;
+      if (GAME_PAGES.has(initialSession.currentPage)) return initialSession.currentPage;
+      return 'PASS_REVEAL';
+    }
+    return 'HOME';
+  })(),
+  rulesReturnPage: 'HOME',
 
+  navDirection: 'fade',
   activeSlotIdx: 0,
   revealed: false,
-  confirmEndOpen: false,
+  rulesTabIdx: 0,
+
+  // Modals / Bottom Sheets
+  settingsOpen: false,
+  exitModalOpen: false,
+  deleteSavedModalOpen: false,
+  historySheetOpen: false,
+  inspectPackId: null,
+  queueSheetOpen: false,
   confirmJumpOpen: false,
   showIOSGuide: false,
+
   updatingApp: false,
-  victoryAwardedRound: null,
+  bypassUnloadGuard: false,
+  toastMessage: null,
 
   votingCountdownLabel: null,
   votingCounting: false,
+  victoryAwardedRound: null,
+
   pwa: getPWAState(),
+  wakeLock: getWakeLockState(),
 };
 
 const timerController = new TimerController();
 let votingTimeouts = [];
 let holdRafId = null;
 let holdStartMs = null;
+let toastTimerId = null;
+
+function T() {
+  return getT(state.config.uiLang);
+}
+
+function showToast(message) {
+  state.toastMessage = message;
+  if (toastTimerId) window.clearTimeout(toastTimerId);
+  toastTimerId = window.setTimeout(() => {
+    state.toastMessage = null;
+    const el = document.querySelector('[data-toast-banner]');
+    if (el) el.remove();
+  }, 2800);
+}
 
 function clearVotingTimeouts() {
   for (const id of votingTimeouts) {
@@ -137,10 +222,12 @@ function stopHoldAnimation() {
     holdRafId = null;
   }
   holdStartMs = null;
+  const btn = document.querySelector('[data-hold-reveal]');
+  if (btn) btn.classList.remove('holding');
   const fillEl = document.querySelector('[data-hold-fill]');
   if (fillEl) fillEl.style.width = '0%';
   const labelEl = document.querySelector('[data-hold-text]');
-  if (labelEl) labelEl.textContent = 'Удерживайте, чтобы показать роль';
+  if (labelEl) labelEl.textContent = T().holdToReveal;
 }
 
 function getActivePlayers() {
@@ -148,11 +235,35 @@ function getActivePlayers() {
   return state.seats.slice(0, count);
 }
 
-function applyTheme() {
+function getCharacterLocalized(charOrId) {
+  const char =
+    typeof charOrId === 'string'
+      ? CHARACTERS.find((c) => c.id === charOrId) ?? CHARACTERS[0]
+      : charOrId ?? CHARACTERS[0];
+  if (state.config.uiLang === 'en' && CHARACTER_I18N_EN[char.id]) {
+    return { ...char, ...CHARACTER_I18N_EN[char.id] };
+  }
+  return char;
+}
+
+function getPackTitle(pack) {
+  if (state.config.uiLang === 'en' && pack.titleEn) return pack.titleEn;
+  return pack.title;
+}
+
+function getPackDesc(pack) {
+  if (state.config.uiLang === 'en' && pack.descriptionEn) return pack.descriptionEn;
+  return pack.description;
+}
+
+function applyThemeAndLang() {
   const isDark = state.config.theme === 'dark';
   document.documentElement.classList.toggle('dark', isDark);
+  document.documentElement.lang = state.config.uiLang === 'en' ? 'en' : 'ru';
+  document.title = state.config.uiLang === 'en' ? 'LINQ: Find the Spy' : 'LINQ: Найди шпиона';
+
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0F1218' : '#F2EFE9');
+  if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0B0F17' : '#F4F5F7');
   const metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (metaApple) metaApple.setAttribute('content', isDark ? 'black-translucent' : 'default');
 }
@@ -167,6 +278,10 @@ function persistSeats() {
 
 function persistHistory() {
   writeStorageJson(STORAGE_KEYS.PLAYER_HISTORY, state.playerHistory);
+}
+
+function persistUsedWords() {
+  writeStorageJson(STORAGE_KEYS.USED_WORDS, Array.from(state.usedWordKeys));
 }
 
 function persistSession() {
@@ -231,7 +346,7 @@ function recordNamesIntoHistory(roster) {
       next.unshift(trimmed);
     }
   }
-  state.playerHistory = next.slice(0, 20);
+  state.playerHistory = next.slice(0, 24);
   persistHistory();
 }
 
@@ -245,32 +360,72 @@ function normalizeActiveSeats() {
   recordNamesIntoHistory(state.seats.slice(0, activeCount));
 }
 
-function startRound({ roundNumber, firstPlayerIndex, currentPlayers, currentUsedWordKeys, lastPassword }) {
-  const { round, poolReset } = generateRoundState({
+function navigateTo(page, direction = 'forward') {
+  state.navDirection = direction;
+  state.currentPage = page;
+  if (GAME_PAGES.has(page)) {
+    state.resumePage = page;
+  }
+  persistSession();
+  render();
+}
+
+function startRound({ roundNumber, firstPlayerIndex, currentPlayers, lastPassword }) {
+  const { round, poolReset, resetPoolKeys } = generateRoundState({
     roundNumber,
     firstPlayerIndex,
     players: currentPlayers,
     packs: state.packs,
     config: state.config,
-    usedWordKeys: currentUsedWordKeys,
+    usedWordKeys: state.usedWordKeys,
     lastPassword,
   });
 
-  const updatedUsed = poolReset ? new Set() : new Set(currentUsedWordKeys);
+  const updatedUsed = new Set(state.usedWordKeys);
+  if (poolReset) {
+    for (const k of resetPoolKeys) {
+      updatedUsed.delete(k);
+    }
+    showToast(T().deckReshuffledToast);
+  }
   for (const key of getWordKeys(round.password)) {
     updatedUsed.add(key);
   }
 
   state.usedWordKeys = updatedUsed;
+  persistUsedWords();
+
   state.round = round;
   state.revealed = false;
   state.confirmJumpOpen = false;
+  state.queueSheetOpen = false;
   state.victoryAwardedRound = null;
   clearVotingTimeouts();
-  state.currentPage = 'PASS_REVEAL';
-  state.resumePage = 'PASS_REVEAL';
-  persistSession();
-  render();
+
+  const firstPage = round.missionConstraint ? 'MISSION_BRIEF' : 'PASS_REVEAL';
+  navigateTo(firstPage, 'forward');
+}
+
+function getPhaseLabel(page) {
+  const t = T();
+  switch (page) {
+    case 'MISSION_BRIEF':
+      return t.phaseMission;
+    case 'PASS_REVEAL':
+      return t.phaseReveal;
+    case 'ENCODING':
+      return t.phaseEncoding;
+    case 'VOTING':
+      return t.phaseVoting;
+    case 'ROUND_REVEAL':
+      return t.phaseRevealSummary;
+    case 'ROUND_SCORING':
+      return t.phaseScoring;
+    case 'MATCH_VICTORY':
+      return t.phaseVictory;
+    default:
+      return t.phaseReveal;
+  }
 }
 
 function renderWordDisplay(word, size = 'lg') {
@@ -282,6 +437,14 @@ function renderWordDisplay(word, size = 'lg') {
   if (state.config.languageMode === 'EN_ONLY') {
     return `<div class="${primaryClass}">${esc(word.en)}</div>`;
   }
+  if (state.config.uiLang === 'en') {
+    return `
+      <div>
+        <div class="${primaryClass}">${esc(word.en)}</div>
+        <div class="${subClass}">${esc(word.ru)}</div>
+      </div>
+    `;
+  }
   return `
     <div>
       <div class="${primaryClass}">${esc(word.ru)}</div>
@@ -290,159 +453,234 @@ function renderWordDisplay(word, size = 'lg') {
   `;
 }
 
-function renderPWAButton(compact = false) {
-  const { isInstallable, isInstalled, isIOS } = state.pwa;
-  if (isInstalled) return '';
-  if (isInstallable) {
-    return `
-      <button type="button" data-action="pwa-install" class="btn btn-blue ${compact ? 'btn-sm' : 'btn-lg'}">
-        ${icon('download')}
-        Установить офлайн
-      </button>
-    `;
-  }
-  if (isIOS) {
-    return `
-      <button type="button" data-action="pwa-ios-guide" class="btn btn-secondary ${compact ? 'btn-sm' : 'btn-lg'}">
-        ${icon('download')}
-        Установить на iPhone
-      </button>
-    `;
-  }
-  return '';
-}
-
+/* ============================================================
+   TOP BAR (ONLY: Logo Exit Trigger | Language Switch | Settings)
+   ============================================================ */
 function renderTopBar() {
-  const inActiveGame = state.round !== null;
-  const isDark = state.config.theme === 'dark';
-  const c = state.config;
+  const t = T();
+  const nextLangLabel = state.config.uiLang === 'ru' ? 'RU' : 'EN';
+  const isHome = state.currentPage === 'HOME';
 
   return `
     <header class="topbar">
       <div class="topbar-inner">
-        <button type="button" data-action="brand-home" class="brand-btn">LINQ</button>
+        <button
+          type="button"
+          data-action="logo-tap"
+          class="brand-btn"
+          aria-label="${isHome ? 'LINQ' : esc(t.exitTitle)}"
+          title="${isHome ? 'LINQ' : esc(t.exitTitle)}"
+        >
+          ${brandEmblem('brand-emblem-svg')}
+          <span class="brand-wordmark">LINQ</span>
+        </button>
 
-        <nav class="topbar-nav">
-          ${
-            !inActiveGame
-              ? `
-                <button type="button" data-nav="PLAYERS_SETUP" aria-label="1. Игроки" title="1. Игроки" class="icon-btn ${state.currentPage === 'PLAYERS_SETUP' ? 'active' : ''}">
-                  ${icon('users')}
-                </button>
-                <button type="button" data-nav="PACKS_AND_RULES" aria-label="2. Паки и правила" title="2. Паки и правила" class="icon-btn ${state.currentPage === 'PACKS_AND_RULES' ? 'active' : ''}">
-                  ${icon('layers')}
-                </button>
-              `
-              : ''
-          }
-        </nav>
-
-        <div class="topbar-actions">
-          <button type="button" data-action="toggle-theme" aria-label="${isDark ? 'Включить светлую тему' : 'Включить тёмную тему'}" title="${isDark ? 'Светлая тема' : 'Тёмная тема'}" class="icon-btn">
-            ${icon(isDark ? 'sun' : 'moon')}
+        <div class="topbar-right">
+          <button
+            type="button"
+            data-action="toggle-ui-lang"
+            class="lang-toggle-btn"
+            aria-label="Language: ${nextLangLabel}"
+          >
+            ${icon('globe', 'icon-svg-sm')}
+            <span>${nextLangLabel}</span>
           </button>
 
-          <button type="button" data-action="toggle-sound" aria-label="${c.soundEnabled ? 'Выключить звук' : 'Включить звук'}" title="${c.soundEnabled ? 'Звук включён' : 'Звук выключен'}" class="icon-btn ${c.soundEnabled ? '' : 'muted'}">
-            ${icon(c.soundEnabled ? 'volume2' : 'volumeX')}
+          <button
+            type="button"
+            data-action="open-settings"
+            class="icon-btn"
+            aria-label="${esc(t.settingsTitle)}"
+            title="${esc(t.settingsTitle)}"
+          >
+            ${icon('settings')}
           </button>
-
-          <button type="button" data-action="toggle-vibration" aria-label="${c.vibrationEnabled ? 'Выключить вибрацию' : 'Включить вибрацию'}" title="${c.vibrationEnabled ? 'Вибрация включена' : 'Вибрация выключена'}" class="icon-btn ${c.vibrationEnabled ? '' : 'muted'}">
-            ${icon('smartphone')}
-          </button>
-
-          <button type="button" data-action="toggle-rules" aria-label="Правила игры" title="Правила игры" class="icon-btn ${state.currentPage === 'RULES' ? 'active' : ''}">
-            ${icon('bookOpen')}
-          </button>
-
-          ${
-            inActiveGame && state.currentPage === 'RULES'
-              ? `<button type="button" data-action="resume-game" class="btn btn-primary btn-sm" style="margin-left:0.15rem;">К игре</button>`
-              : ''
-          }
-
-          ${
-            inActiveGame && state.currentPage !== 'RULES'
-              ? `<button type="button" data-action="open-end-match" aria-label="Завершить партию" title="Завершить партию" class="icon-btn danger">${icon('x')}</button>`
-              : ''
-          }
         </div>
       </div>
     </header>
   `;
 }
 
-function renderPlayersSetupPage() {
+/* ============================================================
+   SCREEN 0: HOME
+   ============================================================ */
+function renderHomeScreen() {
+  const t = T();
+  const hasSavedGame = state.round !== null;
+  const activePlayers = getActivePlayers();
+  const deckStats = getDeckStats(
+    state.packs,
+    state.config.selectedPackIds,
+    state.usedWordKeys,
+    state.config.languageMode
+  );
+
+  return `
+    <div class="screen-frame screen-narrow anim-${state.navDirection}">
+      <div class="home-stage">
+        <div class="home-hero">
+          <div class="home-emblem-wrap">
+            <img
+              src="./pwa-192x192.png"
+              alt="LINQ"
+              class="home-emblem-img"
+              width="88"
+              height="88"
+              referrerpolicy="no-referrer"
+            />
+          </div>
+
+          <div>
+            <h1 class="home-title">LINQ</h1>
+            <div class="home-subtitle">${esc(t.appSubtitle)}</div>
+          </div>
+
+          <p class="home-tagline">${esc(t.homeTagline)}</p>
+
+          <div class="meta-line home-meta tabular-nums">
+            <span>${esc(t.homePlayersMeta)}</span>
+            <span class="meta-sep">·</span>
+            <span>${esc(t.homeOfflineMeta)}</span>
+            ${
+              deckStats.total > 0
+                ? `<span class="meta-sep">·</span><span>${esc(t.deckStatus(deckStats.remaining, deckStats.total))}</span>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="home-actions">
+          ${
+            hasSavedGame
+              ? `
+                <section class="saved-game-card">
+                  <div class="saved-game-top">
+                    <div>
+                      <div class="meta-line" style="color:var(--accent-blue-text);">${esc(t.savedGameLabel)}</div>
+                      <div class="section-heading tabular-nums" style="margin-top:0.15rem;">
+                        ${esc(t.roundShort(state.round.roundNumber))} · ${esc(getPhaseLabel(state.resumePage))}
+                      </div>
+                    </div>
+                    <div class="meta-line tabular-nums">${esc(t.playersShort(activePlayers.length))}</div>
+                  </div>
+                  <div class="saved-game-btns">
+                    <button type="button" data-action="continue-saved-game" class="btn btn-blue btn-lg btn-grow">
+                      ${icon('play')}
+                      <span>${esc(t.continueGame)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-action="open-delete-saved"
+                      class="icon-btn icon-btn-danger"
+                      style="min-width:52px;min-height:52px;border-radius:0.85rem;"
+                      aria-label="${esc(t.deleteSavedGame)}"
+                      title="${esc(t.deleteSavedGame)}"
+                    >
+                      ${icon('trash2')}
+                    </button>
+                  </div>
+                </section>
+              `
+              : ''
+          }
+
+          <button type="button" data-action="start-new-setup" class="btn ${hasSavedGame ? 'btn-secondary' : 'btn-primary'} btn-lg btn-block">
+            <span>${esc(t.startNewGame)}</span>
+            ${icon('chevronRight')}
+          </button>
+
+          <div class="home-secondary-row">
+            <button type="button" data-action="open-rules" class="btn btn-subtle btn-sm btn-block">
+              ${icon('bookOpen', 'icon-svg-sm')}
+              <span>${esc(t.rulesBtn)}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 1: SETUP STEP 1 — PLAYERS
+   ============================================================ */
+function renderSetupPlayersScreen() {
+  const t = T();
   const players = getActivePlayers();
   if (state.activeSlotIdx >= players.length) {
     state.activeSlotIdx = Math.max(0, players.length - 1);
   }
   const safeIdx = Math.min(state.activeSlotIdx, Math.max(0, players.length - 1));
-  const { dupIds, effective } = computeDuplicateSet(players);
+  const { dupIds } = computeDuplicateSet(players);
   const hasDuplicates = dupIds.size > 0;
-  const currentNamesLower = new Set(effective);
 
   return `
-    <div class="page page-xl">
-      <div class="page-header">
+    <div class="screen-frame screen-medium anim-${state.navDirection}">
+      <div class="step-bars" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+        <div class="step-bar current"></div>
+        <div class="step-bar"></div>
+        <div class="step-bar"></div>
+      </div>
+
+      <div class="screen-head">
         <div>
-          <div class="eyebrow">Шаг 1 из 2</div>
-          <h1 class="page-title">Состав игроков</h1>
-          <p class="page-subtitle">Имена сохраняются автоматически. Нажмите на сохранённое имя ниже, чтобы быстро подставить его в выбранный слот.</p>
+          <div class="meta-line">${esc(t.step1Eyebrow)}</div>
+          <h1 class="screen-title">${esc(t.playersTitle)}</h1>
         </div>
-        <div class="header-actions">
-          ${renderPWAButton(true)}
-          <button type="button" data-action="go-packs" ${hasDuplicates ? 'disabled' : ''} class="btn btn-primary btn-lg desktop-only">
-            Далее: паки и правила
-            ${icon('chevronRight')}
+        <div style="display:flex;align-items:center;gap:0.4rem;">
+          <button type="button" data-action="open-history-sheet" class="btn btn-secondary btn-xs">
+            ${icon('history', 'icon-svg-sm')}
+            <span>${esc(t.historyBtn)}</span>
+          </button>
+          <button
+            type="button"
+            data-action="reset-names"
+            class="icon-btn icon-btn-subtle"
+            style="min-width:36px;min-height:36px;"
+            aria-label="${esc(t.resetNamesTitle)}"
+            title="${esc(t.resetNamesTitle)}"
+          >
+            ${icon('rotateCcw', 'icon-svg-sm')}
           </button>
         </div>
       </div>
 
-      <div class="split-grid">
-        <section class="card">
-          <div class="card-header-row">
-            <div>
-              <h2 class="section-title">Количество участников</h2>
-              <p class="section-sub">От 3 до 8 игроков за столом</p>
-            </div>
-            <button type="button" data-action="reset-names" aria-label="Сбросить имена на имена персонажей" title="Сбросить имена" class="icon-btn" style="background:var(--surface-subtle);">
-              ${icon('rotateCcw')}
-            </button>
-          </div>
+      <div style="flex-shrink:0;margin-bottom:0.55rem;">
+        <div class="seg-row seg-6">
+          ${[3, 4, 5, 6, 7, 8]
+            .map(
+              (count) => `
+            <button type="button" data-player-count="${count}" class="seg-btn font-mono ${state.config.playerCount === count ? 'active-red' : ''}">
+              ${count}
+            </button>`
+            )
+            .join('')}
+        </div>
+      </div>
 
-          <div class="seg-grid-6">
-            ${[3, 4, 5, 6, 7, 8]
-              .map(
-                (count) => `
-              <button type="button" data-player-count="${count}" class="seg-btn font-mono ${state.config.playerCount === count ? 'active-red' : ''}">
-                ${count}
-              </button>`
-              )
-              .join('')}
-          </div>
+      ${
+        state.config.playerCount === 3
+          ? `<div class="notice-box notice-amber" style="flex-shrink:0;margin-bottom:0.5rem;">${icon('info', 'icon-svg-sm')}<span>${esc(t.threePlayersNote)}</span></div>`
+          : ''
+      }
 
-          ${
-            state.config.playerCount === 3
-              ? `<div class="banner banner-amber" style="margin-top:1rem;">Для 3 игроков в партии участвует 4-й неиспользуемый блокнот на столе (Пегги) — один из шпионов может оказаться в нём.</div>`
-              : ''
-          }
+      <div data-dup-banner class="notice-box notice-red ${hasDuplicates ? '' : 'hidden'}" style="flex-shrink:0;margin-bottom:0.5rem;">
+        ${icon('alertTriangle', 'icon-svg-sm')}
+        <span>${esc(t.dupWarning)}</span>
+      </div>
 
-          <div data-dup-banner class="banner banner-red ${hasDuplicates ? '' : 'hidden'}" style="margin-top:1rem;display:flex;align-items:flex-start;gap:0.6rem;color:var(--accent-red-text);">
-            ${icon('alertTriangle')}
-            <span>У двух или более игроков совпадают имена. Сделайте все имена уникальными, чтобы избежать путаницы при передаче телефона и подсказках.</span>
-          </div>
-
-          <div class="slots-list">
-            ${players
-              .map((player, idx) => {
-                const char = CHARACTERS[idx] ?? CHARACTERS[0];
-                const isActive = idx === safeIdx;
-                const isDup = dupIds.has(player.id);
-                return `
+      <div class="screen-scroll">
+        <div class="players-list">
+          ${players
+            .map((player, idx) => {
+              const char = getCharacterLocalized(CHARACTERS[idx] ?? CHARACTERS[0]);
+              const isActive = idx === safeIdx;
+              const isDup = dupIds.has(player.id);
+              return `
                 <div data-slot-row="${idx}" data-player-id="${esc(player.id)}" class="slot-row ${isDup ? 'duplicate-slot' : isActive ? 'active-slot' : ''}">
                   <span class="slot-badge" style="background-color:${char.accentColor};">${idx + 1}</span>
                   <div class="slot-input-wrap">
-                    <label for="player-name-${esc(player.id)}" class="sr-only">Имя игрока ${idx + 1}</label>
+                    <label for="player-name-${esc(player.id)}" class="sr-only">${esc(char.name)}</label>
                     <input
                       id="player-name-${esc(player.id)}"
                       data-player-input="${esc(player.id)}"
@@ -453,41 +691,1107 @@ function renderPlayersSetupPage() {
                       placeholder="${esc(char.name)}"
                       class="slot-input"
                     />
-                    <div data-dup-hint="${esc(player.id)}" class="dup-hint ${isDup ? '' : 'hidden'}">Дублирующееся имя</div>
+                    <span data-dup-hint="${esc(player.id)}" class="slot-dup-text ${isDup ? '' : 'hidden'}">${esc(t.dupHint)}</span>
                   </div>
-                  <span class="slot-char-label">${esc(char.name)}</span>
+                  <span class="slot-char-name">${esc(char.name)}</span>
                   <button
                     type="button"
                     data-clear-player="${esc(player.id)}"
                     data-slot-idx="${idx}"
-                    aria-label="Очистить имя игрока ${idx + 1}"
-                    title="Очистить поле"
-                    class="icon-btn ${player.name.trim() === '' ? 'hidden' : ''}"
-                    style="border:none;background:transparent;color:var(--text-muted);"
+                    aria-label="Clear"
+                    class="icon-btn icon-btn-ghost ${player.name.trim() === '' ? 'hidden' : ''}"
+                    style="min-width:36px;min-height:36px;"
                   >
-                    ${icon('x')}
+                    ${icon('x', 'icon-svg-sm')}
                   </button>
                 </div>
               `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-medium">
+        <button type="button" data-action="go-home-direct" class="btn btn-secondary">
+          ${icon('chevronLeft')}
+          <span>${esc(t.backHome)}</span>
+        </button>
+        <button type="button" data-action="go-setup-packs" data-next-packs-btn ${hasDuplicates ? 'disabled' : ''} class="btn btn-primary btn-grow">
+          <span data-next-packs-label>${esc(hasDuplicates ? t.fixDuplicates : t.nextPacks)}</span>
+          ${icon('chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 2: SETUP STEP 2 — WORD PACKS
+   ============================================================ */
+function renderSetupPacksScreen() {
+  const t = T();
+  const c = state.config;
+  const selectedPacks = state.packs.filter((p) => c.selectedPackIds.includes(p.id));
+  const deckStats = getDeckStats(state.packs, c.selectedPackIds, state.usedWordKeys, c.languageMode);
+
+  return `
+    <div class="screen-frame screen-wide anim-${state.navDirection}">
+      <div class="step-bars" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+        <div class="step-bar done"></div>
+        <div class="step-bar current"></div>
+        <div class="step-bar"></div>
+      </div>
+
+      <div class="screen-head">
+        <div>
+          <div class="meta-line tabular-nums">
+            <span>${esc(t.step2Eyebrow)}</span>
+            <span class="meta-sep">·</span>
+            <span>${esc(t.selectedSummary(selectedPacks.length, deckStats.remaining, deckStats.total))}</span>
+          </div>
+          <h1 class="screen-title">${esc(t.packsTitle)}</h1>
+        </div>
+      </div>
+
+      <div class="packs-toolbar">
+        <div style="display:flex;align-items:center;gap:0.35rem;">
+          <button type="button" data-action="select-all-packs" class="btn btn-subtle btn-xs">${esc(t.selectAll)}</button>
+          <button type="button" data-action="select-base-pack" class="btn btn-subtle btn-xs">${esc(t.selectBase)}</button>
+        </div>
+
+        <div class="packs-tools-right">
+          <button type="button" data-action="refresh-packs" ${state.packsLoading ? 'disabled' : ''} class="icon-btn icon-btn-subtle" style="min-width:38px;min-height:38px;" aria-label="${esc(t.refreshPacksTitle)}" title="${esc(t.refreshPacksTitle)}">
+            ${icon('refreshCw', 'icon-svg-sm')}
+          </button>
+          <button type="button" data-action="trigger-upload-pack" class="icon-btn icon-btn-accent" style="min-width:38px;min-height:38px;" aria-label="${esc(t.uploadPackTitle)}" title="${esc(t.uploadPackTitle)}">
+            ${icon('upload', 'icon-svg-sm')}
+          </button>
+          <button type="button" data-action="download-template" class="icon-btn icon-btn-subtle" style="min-width:38px;min-height:38px;" aria-label="${esc(t.downloadTplTitle)}" title="${esc(t.downloadTplTitle)}">
+            ${icon('download', 'icon-svg-sm')}
+          </button>
+          <input id="pack-file-input" type="file" accept=".json,application/json" class="hidden" />
+        </div>
+      </div>
+
+      ${
+        state.packFeedback
+          ? `<div class="notice-box ${state.packFeedback.ok ? 'notice-green' : 'notice-red'}" style="flex-shrink:0;margin-bottom:0.55rem;">${esc(state.packFeedback.text)}</div>`
+          : ''
+      }
+
+      <div class="screen-scroll">
+        <div class="packs-list">
+          ${state.packs
+            .map((pack) => {
+              const selected = c.selectedPackIds.includes(pack.id);
+              const rem = getPackRemainingCount(pack, state.usedWordKeys, c.languageMode);
+              return `
+                <article class="pack-item ${selected ? 'selected' : ''}">
+                  <button type="button" data-toggle-pack="${esc(pack.id)}" class="pack-main-btn">
+                    <span class="pack-check ${selected ? 'checked' : ''}">${icon('check', 'icon-svg-sm')}</span>
+                    <div class="pack-text">
+                      <div class="pack-title-row">
+                        <span class="pack-title">${esc(getPackTitle(pack))}</span>
+                        ${pack.isCustom ? `<span class="meta-line" style="color:var(--accent-blue-text);">${esc(t.customTag)}</span>` : ''}
+                      </div>
+                      <p class="pack-desc">${esc(getPackDesc(pack))}</p>
+                      <div class="meta-line tabular-nums" style="margin-top:0.25rem;">
+                        <span>${esc(t.wordsLeftShort(rem, pack.words.length))}</span>
+                        <span class="meta-sep">·</span>
+                        <span>${esc(pack.difficulty)}</span>
+                      </div>
+                    </div>
+                  </button>
+
+                  <div style="display:flex;align-items:center;gap:0.25rem;flex-shrink:0;">
+                    ${
+                      pack.isCustom
+                        ? `<button type="button" data-delete-pack="${esc(pack.id)}" class="icon-btn icon-btn-ghost" style="min-width:38px;min-height:38px;color:var(--accent-red-text);" aria-label="Delete">${icon('trash2', 'icon-svg-sm')}</button>`
+                        : ''
+                    }
+                    <button type="button" data-inspect-pack="${esc(pack.id)}" class="icon-btn icon-btn-subtle" style="min-width:38px;min-height:38px;" aria-label="Inspect">
+                      ${icon('eye', 'icon-svg-sm')}
+                    </button>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-wide">
+        <button type="button" data-action="back-to-players" class="btn btn-secondary">
+          ${icon('chevronLeft')}
+          <span>${esc(t.backPlayers)}</span>
+        </button>
+        <button type="button" data-action="go-setup-rules" ${selectedPacks.length === 0 ? 'disabled' : ''} class="btn btn-primary btn-grow">
+          <span>${esc(t.nextRules)}</span>
+          ${icon('chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 3: SETUP STEP 3 — RULES & PARAMETERS (100% 1 Screen)
+   ============================================================ */
+function renderSetupRulesScreen() {
+  const t = T();
+  const c = state.config;
+  const playerCount = getActivePlayers().length;
+  const hintsApplicable = playerCount >= 7;
+
+  return `
+    <div class="screen-frame screen-medium anim-${state.navDirection}">
+      <div class="step-bars" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+        <div class="step-bar done"></div>
+        <div class="step-bar done"></div>
+        <div class="step-bar current"></div>
+      </div>
+
+      <div class="screen-head">
+        <div>
+          <div class="meta-line tabular-nums">
+            <span>${esc(t.step3Eyebrow)}</span>
+            <span class="meta-sep">·</span>
+            <span>${esc(t.playersShort(playerCount))}</span>
+          </div>
+          <h1 class="screen-title">${esc(t.paramsTitle)}</h1>
+        </div>
+      </div>
+
+      <div class="screen-scroll">
+        <div class="params-stack">
+          <div class="param-group">
+            <div class="param-label"><span>${esc(t.timerLabel)}</span></div>
+            <div class="seg-row seg-5">
+              ${[0, 30, 45, 60, 90]
+                .map(
+                  (sec) => `
+                <button type="button" data-timer-sec="${sec}" class="seg-btn font-mono ${c.timerSeconds === sec ? 'active-blue' : ''}">
+                  ${sec === 0 ? esc(t.timerOff) : esc(t.secShort(sec))}
+                </button>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="desktop-grid-2" style="display:grid;gap:0.75rem;">
+            <div class="param-group">
+              <div class="param-label"><span>${esc(t.targetScoreLabel)}</span></div>
+              <div class="seg-row seg-3">
+                ${[3, 5, 7]
+                  .map(
+                    (pts) => `
+                  <button type="button" data-target-score="${pts}" class="seg-btn font-mono ${c.targetScore === pts ? 'active-dark' : ''}">
+                    ${pts}
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="param-group">
+              <div class="param-label"><span>${esc(t.wordLangLabel)}</span></div>
+              <div class="seg-row seg-3">
+                ${[
+                  { id: 'BOTH', label: 'RU + EN' },
+                  { id: 'RU_ONLY', label: 'RU' },
+                  { id: 'EN_ONLY', label: 'EN' },
+                ]
+                  .map(
+                    (item) => `
+                  <button type="button" data-lang-mode="${item.id}" class="seg-btn ${c.languageMode === item.id ? 'active-dark' : ''}">
+                    ${item.label}
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>
+
+          <label class="toggle-card">
+            <div>
+              <div class="toggle-title">${esc(t.missionLeaderLabel)}</div>
+              <div class="toggle-sub">${esc(t.missionLeaderSub)}</div>
+            </div>
+            <input type="checkbox" data-rule-toggle="enableMissionLeaders" ${c.enableMissionLeaders ? 'checked' : ''} class="switch-input" />
+          </label>
+
+          <div class="toggle-card-col">
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:0.85rem;cursor:pointer;">
+              <div>
+                <div class="toggle-title">${esc(t.citizenHintsLabel)}</div>
+                <div class="toggle-sub" style="color:${hintsApplicable ? 'var(--accent-blue-text)' : 'var(--accent-amber-strong)'};">
+                  ${esc(hintsApplicable ? t.citizenHintsActive : t.citizenHintsInactive(playerCount))}
+                </div>
+              </div>
+              <input type="checkbox" data-rule-toggle="enableCitizenHints" ${c.enableCitizenHints ? 'checked' : ''} class="switch-input" />
+            </label>
+
+            ${
+              c.enableCitizenHints
+                ? `<div class="seg-row seg-2">
+                    <button type="button" data-hint-mode="CLASSIC_SINGLE" class="seg-btn ${c.citizenHintMode === 'CLASSIC_SINGLE' ? 'active-blue' : ''}" style="min-height:38px;font-size:0.76rem;">
+                      ${esc(t.hintClassic)}
+                    </button>
+                    <button type="button" data-hint-mode="UNIQUE_EACH" class="seg-btn ${c.citizenHintMode === 'UNIQUE_EACH' ? 'active-blue' : ''}" style="min-height:38px;font-size:0.76rem;">
+                      ${esc(t.hintUnique)}
+                    </button>
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-medium">
+        <button type="button" data-action="back-to-packs" class="btn btn-secondary">
+          ${icon('chevronLeft')}
+          <span>${esc(t.backPacks)}</span>
+        </button>
+        <button type="button" data-action="start-game" class="btn btn-primary btn-grow">
+          <span>${esc(t.launchGame)}</span>
+          ${icon('chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 4A: MISSION BRIEF (Optional Dedicated Screen)
+   ============================================================ */
+function renderMissionBriefScreen() {
+  const t = T();
+  const round = state.round;
+  const mc = round.missionConstraint;
+  const locChar = getCharacterLocalized(mc?.leaderCharId || 'shura');
+
+  return `
+    <div class="screen-frame screen-narrow anim-${state.navDirection}">
+      <div class="screen-center">
+        <section class="card card-accent-amber" style="padding:1.4rem;display:flex;flex-direction:column;gap:0.9rem;">
+          <div style="display:flex;align-items:center;gap:0.75rem;">
+            <div class="player-avatar-circle" style="width:48px;height:48px;font-size:1.25rem;background:${locChar.accentColor};">
+              ${icon('shieldAlert', 'icon-svg-lg')}
+            </div>
+            <div>
+              <div class="meta-line" style="color:var(--accent-amber-strong);">${esc(t.roundShort(round.roundNumber))} · ${esc(t.missionLeaderEyebrow)}</div>
+              <h1 class="screen-title" style="font-size:1.55rem;">${esc(mc.leaderName)}</h1>
+            </div>
+          </div>
+
+          <p class="muted-copy" style="font-style:italic;">«${esc(locChar.bio)}»</p>
+
+          <div style="padding-top:0.85rem;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:0.35rem;">
+            <div class="meta-line" style="color:var(--accent-amber-strong);">${esc(t.missionConstraintLabel)}</div>
+            <div class="font-display" style="font-size:1.4rem;font-weight:700;">${esc(locChar.missionTitle)}</div>
+            <p style="margin:0.15rem 0 0;font-size:0.9rem;line-height:1.5;">${esc(locChar.missionConstraint)}</p>
+            <div class="meta-line" style="margin-top:0.25rem;">
+              <span>${esc(t.missionExamplesLabel)}: ${esc(locChar.missionExamples)}</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-narrow">
+        <button type="button" data-action="ack-mission" class="btn btn-primary btn-lg btn-block">
+          <span>${esc(t.missionContinue)}</span>
+          ${icon('chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 4B: PASS & REVEAL (Hold to Reveal -> 3D Card Flip)
+   ============================================================ */
+function renderPassRevealScreen() {
+  const t = T();
+  const players = getActivePlayers();
+  const round = state.round;
+  const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
+  const currentPlayer = ordered[round.revealIndex] ?? ordered[0];
+  const char = getCharacterLocalized(currentPlayer.characterId);
+  const isLast = round.revealIndex >= ordered.length - 1;
+  const isSpy = round.spyPlayerIds.includes(currentPlayer.id);
+  const hintTarget = round.citizenHints[currentPlayer.id];
+  const isSelfAnchor = Boolean(round.citizenHintAnchorId) && round.citizenHintAnchorId === currentPlayer.id;
+  const packTitle = state.config.uiLang === 'en' && round.packTitleEn ? round.packTitleEn : round.packTitle;
+  const missionLoc = round.missionConstraint ? getCharacterLocalized(round.missionConstraint.leaderCharId) : null;
+
+  return `
+    <div class="screen-frame screen-narrow anim-${state.navDirection}">
+      <div class="meta-line tabular-nums" style="justify-content:space-between;margin-bottom:0.45rem;flex-shrink:0;">
+        <span>${esc(t.revealEyebrow(round.roundNumber, round.revealIndex + 1, ordered.length))}</span>
+        <span>${esc(t.notebookLabel(char.name))}</span>
+      </div>
+
+      <div class="step-bars" style="grid-template-columns:repeat(${ordered.length}, minmax(0, 1fr));">
+        ${ordered
+          .map(
+            (_, idx) =>
+              `<div class="step-bar ${idx < round.revealIndex ? 'done' : idx === round.revealIndex ? 'current' : ''}"></div>`
+          )
+          .join('')}
+      </div>
+
+      <div class="screen-center">
+        <div class="reveal-card-stage">
+          ${
+            !state.revealed
+              ? `
+                <section class="card pass-card">
+                  <div class="player-avatar-circle" style="background:${char.accentColor};">
+                    ${esc((currentPlayer.name || char.name).slice(0, 1).toUpperCase())}
+                  </div>
+                  <div>
+                    <div class="meta-line" style="justify-content:center;">${esc(t.passPhoneTo)}</div>
+                    <h1 class="pass-player-name font-display" style="margin-top:0.2rem;">${esc(currentPlayer.name)}</h1>
+                    ${
+                      round.revealIndex === 0
+                        ? `<div class="first-turn-text" style="margin-top:0.35rem;">${esc(t.firstTurnBadge)}</div>`
+                        : ''
+                    }
+                  </div>
+                  <p class="muted-copy" style="max-width:19rem;">${esc(t.privacyHint)}</p>
+
+                  <button type="button" data-hold-reveal class="hold-btn" aria-label="${esc(t.holdToReveal)}">
+                    <span data-hold-fill class="hold-btn-fill"></span>
+                    <span class="hold-btn-label">
+                      ${icon('fingerprint', 'icon-svg-lg')}
+                      <span data-hold-text>${esc(t.holdToReveal)}</span>
+                    </span>
+                  </button>
+                </section>
+              `
+              : `
+                <section class="card-paper revealed-card">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
+                    <span class="role-kicker ${isSpy ? 'role-kicker-spy' : 'role-kicker-citizen'}">
+                      ${esc(isSpy ? t.roleSpy : t.roleCitizen)}
+                    </span>
+                    <span style="font-size:0.75rem;font-weight:700;color:#475569;">${esc(currentPlayer.name)}</span>
+                  </div>
+
+                  ${
+                    isSpy
+                      ? `
+                        <div class="password-plate">
+                          <div style="font-size:0.72rem;font-weight:600;color:#475569;">${esc(t.secretPasswordLabel(packTitle))}</div>
+                          <div style="margin-top:0.4rem;">${renderWordDisplay(round.password, 'lg')}</div>
+                        </div>
+                        <ul class="dossier-tips">
+                          <li>• ${esc(t.spyTip1)}</li>
+                          <li>• ${esc(t.spyTip2)}</li>
+                        </ul>
+                      `
+                      : `
+                        <div class="password-plate" style="text-align:left;">
+                          <div class="font-display" style="font-size:1.3rem;font-weight:700;color:#0f172a;">${esc(t.citizenHeading)}</div>
+                          <p style="margin:0.35rem 0 0;font-size:0.84rem;line-height:1.5;color:#334155;">${esc(t.citizenBody)}</p>
+                        </div>
+                        ${
+                          hintTarget
+                            ? `
+                              <div class="hint-plate">
+                                <div style="display:flex;align-items:center;gap:0.4rem;font-size:0.74rem;font-weight:700;color:#1d4ed8;">
+                                  ${icon('shieldCheck', 'icon-svg-sm')}
+                                  <span>${esc(t.hintBoxTitle)}</span>
+                                </div>
+                                <div style="margin-top:0.25rem;font-size:0.86rem;font-weight:700;">
+                                  ${esc(isSelfAnchor ? t.hintSelfAnchor : t.hintTargetText(hintTarget))}
+                                </div>
+                                <div style="margin-top:0.15rem;font-size:0.72rem;opacity:0.85;">${esc(t.hintSecretNote)}</div>
+                              </div>
+                            `
+                            : ''
+                        }
+                      `
+                  }
+
+                  ${
+                    missionLoc
+                      ? `<div class="mission-mini-plate"><strong>${esc(missionLoc.missionTitle)}:</strong> ${esc(missionLoc.missionConstraint)}</div>`
+                      : ''
+                  }
+                </section>
+              `
+          }
+        </div>
+      </div>
+    </div>
+
+    ${
+      state.revealed
+        ? `
+          <div class="bottom-dock">
+            <div class="bottom-dock-inner screen-narrow">
+              <button type="button" data-action="hide-and-pass" class="btn btn-ink btn-lg btn-block">
+                <span>${esc(isLast ? t.hideAndStartEncoding : t.hideAndNext)}</span>
+                ${icon('chevronRight')}
+              </button>
+            </div>
+          </div>
+        `
+        : ''
+    }
+  `;
+}
+
+/* ============================================================
+   SCREEN 5: ENCODING STAGE (100% 1 Screen — Spotlight + Track + Timer)
+   ============================================================ */
+function renderEncodingScreen() {
+  const t = T();
+  const players = getActivePlayers();
+  const round = state.round;
+  const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
+  const activePlayer = ordered[round.encodingTurnOffset] ?? ordered[0];
+  const activeChar = getCharacterLocalized(activePlayer.characterId);
+  const isFinalTurn = round.encodingCircle === 2 && round.encodingTurnOffset >= ordered.length - 1;
+  const canStepBack = round.encodingCircle === 2 || round.encodingTurnOffset > 0;
+  const missionLoc = round.missionConstraint ? getCharacterLocalized(round.missionConstraint.leaderCharId) : null;
+
+  return `
+    <div class="screen-frame screen-medium anim-${state.navDirection}">
+      <div class="screen-head" style="margin-bottom:0.55rem;">
+        <div>
+          <div class="meta-line tabular-nums">
+            <span>${esc(t.encodingEyebrow(round.roundNumber, round.encodingCircle))}</span>
+          </div>
+          <h1 class="screen-title">${esc(t.phaseEncoding)}</h1>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:0.35rem;">
+          <button type="button" data-action="open-queue-sheet" class="btn btn-secondary btn-xs">
+            ${icon('listOrdered', 'icon-svg-sm')}
+            <span>${esc(t.queueBtn)}</span>
+          </button>
+          <button type="button" data-action="request-jump-voting" class="btn btn-subtle btn-xs">
+            ${icon('fastForward', 'icon-svg-sm')}
+            <span>${esc(t.toVotingShort)}</span>
+          </button>
+        </div>
+      </div>
+
+      ${
+        missionLoc
+          ? `<div class="notice-box notice-amber" style="flex-shrink:0;margin-bottom:0.55rem;">${icon('shieldAlert', 'icon-svg-sm')}<span><strong>${esc(missionLoc.missionTitle)}:</strong> ${esc(missionLoc.missionConstraint)}</span></div>`
+          : ''
+      }
+
+      <div class="screen-center" style="justify-content:flex-start;padding-top:0.2rem;">
+        <section class="card card-accent-red encoding-spotlight">
+          <div class="meta-line tabular-nums" style="justify-content:space-between;">
+            <span>${esc(t.turnOf(round.encodingTurnOffset + 1, ordered.length))}</span>
+            <span style="color:var(--accent-red-text);font-weight:700;">
+              ${esc(round.encodingCircle === 1 ? t.firstWordLabel : t.secondWordLabel)}
+            </span>
+          </div>
+
+          <div class="spotlight-head">
+            <div class="player-avatar-circle" style="width:52px;height:52px;font-size:1.4rem;background:${activeChar.accentColor};">
+              ${icon('penLine', 'icon-svg-lg')}
+            </div>
+            <div style="min-width:0;">
+              <div class="meta-line">${esc(t.nowWriting)}</div>
+              <div class="spotlight-name font-display" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                ${esc(activePlayer.name)}
+              </div>
+            </div>
+          </div>
+
+          <p class="muted-copy">${esc(t.encodingHint)}</p>
+
+          <div class="turn-track">
+            ${ordered
+              .map((player, idx) => {
+                const isDone = idx < round.encodingTurnOffset;
+                const isCurrent = idx === round.encodingTurnOffset;
+                return `
+                  <span class="turn-chip ${isDone ? 'done' : isCurrent ? 'current' : ''}">
+                    ${isDone ? icon('check', 'icon-svg-sm') : `<span class="font-mono">${idx + 1}</span>`}
+                    <span>${esc(player.name)}</span>
+                  </span>
+                `;
               })
               .join('')}
           </div>
         </section>
 
-        <section class="card">
-          <div class="card-header-row">
-            <div>
-              <h2 class="section-title">Ранее играли</h2>
-              <p data-history-sub class="section-sub">Нажмите, чтобы подставить в слот №${safeIdx + 1}</p>
-            </div>
-            <span style="color:var(--text-secondary);">${icon('userPlus')}</span>
-          </div>
+        <div id="timer-slot"></div>
+      </div>
+    </div>
 
-          ${
-            state.playerHistory.length === 0
-              ? `<div class="subcard" style="margin-top:1rem;font-size:0.75rem;line-height:1.55;color:var(--text-secondary);">После запуска первой партии все введённые имена сохранятся здесь для быстрого выбора в следующих играх.</div>`
-              : `<div class="history-grid">
-                  ${state.playerHistory
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-medium">
+        ${
+          canStepBack
+            ? `<button type="button" data-action="prev-encoding-turn" class="icon-btn" style="min-width:52px;min-height:52px;border-radius:0.85rem;" aria-label="Undo">${icon('undo2')}</button>`
+            : ''
+        }
+        <button type="button" data-action="next-encoding-turn" class="btn btn-primary btn-lg btn-grow">
+          <span>
+            ${esc(
+              isFinalTurn
+                ? t.finishEncoding
+                : round.encodingTurnOffset >= ordered.length - 1
+                  ? t.startCircle2
+                  : t.nextPlayer
+            )}
+          </span>
+          ${icon('chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 6: VOTING STAGE (100% 1 Screen — Rules + Timer + 1-2-3)
+   ============================================================ */
+function renderVotingScreen() {
+  const t = T();
+  const round = state.round;
+  const playerCount = getActivePlayers().length;
+  const labelText = state.votingCountdownLabel ?? t.countdownReady;
+  const isGo = state.votingCountdownLabel === t.countdownGo;
+
+  return `
+    <div class="screen-frame screen-narrow anim-${state.navDirection}">
+      <div class="screen-head" style="margin-bottom:0.55rem;">
+        <div>
+          <div class="meta-line tabular-nums">${esc(t.votingEyebrow(round.roundNumber))}</div>
+          <h1 class="screen-title">${esc(t.votingTitle)}</h1>
+        </div>
+      </div>
+
+      <div class="screen-center" style="justify-content:flex-start;padding-top:0.15rem;">
+        <section class="card card-accent-red card-compact">
+          <div style="font-size:0.85rem;font-weight:800;color:var(--accent-red-text);">${esc(t.noDiscussBanner)}</div>
+          <ul style="margin:0.45rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.3rem;font-size:0.78rem;line-height:1.45;color:var(--text-secondary);">
+            <li>• ${esc(t.voteSpyRule)}</li>
+            <li>• ${esc(t.voteCitizenRule)}</li>
+            ${playerCount === 3 ? `<li style="color:var(--accent-amber-strong);">• ${esc(t.votePeggyRule)}</li>` : ''}
+          </ul>
+        </section>
+
+        <div id="timer-slot"></div>
+
+        <section class="card countdown-stage">
+          <div data-countdown-label class="countdown-display ${isGo ? 'go pop' : ''}">
+            ${esc(labelText)}
+          </div>
+          <button
+            type="button"
+            data-action="start-123"
+            ${state.votingCounting ? 'disabled' : ''}
+            class="btn btn-dark btn-lg btn-block"
+          >
+            ${icon('volume2')}
+            <span>${esc(t.countdownBtn)}</span>
+          </button>
+        </section>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-narrow">
+        <button type="button" data-action="back-to-encoding" class="icon-btn" style="min-width:52px;min-height:52px;border-radius:0.85rem;" aria-label="Back">
+          ${icon('undo2')}
+        </button>
+        <button type="button" data-action="reveal-spies" class="btn btn-primary btn-lg btn-grow">
+          ${icon('eye')}
+          <span>${esc(t.revealSpiesBtn)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 7A: ROUND REVEAL SUMMARY (100% 1 Screen — Dramatic Reveal)
+   ============================================================ */
+function renderRoundRevealScreen() {
+  const t = T();
+  const players = getActivePlayers();
+  const round = state.round;
+  const spySet = new Set(round.spyPlayerIds);
+  const hasUnusedSpy = spySet.has(UNUSED_NOTEBOOK_ID);
+  const spyNames = round.spyPlayerIds
+    .map((id) =>
+      id === UNUSED_NOTEBOOK_ID
+        ? t.peggyNotebook
+        : players.find((p) => p.id === id)?.name ?? ''
+    )
+    .join(' & ');
+
+  return `
+    <div class="screen-frame screen-narrow anim-${state.navDirection}">
+      <div class="screen-head" style="margin-bottom:0.55rem;">
+        <div>
+          <div class="meta-line tabular-nums">${esc(t.revealSummaryEyebrow(round.roundNumber))}</div>
+          <h1 class="screen-title">${esc(t.revealSummaryTitle)}</h1>
+        </div>
+      </div>
+
+      <div class="screen-center" style="justify-content:flex-start;padding-top:0.15rem;">
+        <section class="card card-accent-red spies-banner">
+          <div class="meta-line" style="justify-content:center;color:var(--accent-red-text);">${esc(t.spiesOfRound)}</div>
+          <div class="spies-names font-display">${esc(spyNames)}</div>
+        </section>
+
+        <section class="card-paper" style="text-align:center;padding:1.1rem;">
+          <div style="font-size:0.74rem;font-weight:700;color:#475569;">${esc(t.passwordOfRound)}</div>
+          <div style="margin-top:0.35rem;">${renderWordDisplay(round.password, 'md')}</div>
+        </section>
+
+        <section class="card card-compact">
+          <div class="meta-line" style="margin-bottom:0.45rem;">${esc(t.scoringRulesShort)}</div>
+          <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.35rem;font-size:0.78rem;line-height:1.45;color:var(--text-secondary);">
+            <li><strong style="color:var(--accent-blue-text);">●</strong> ${esc(t.ruleCit2)}</li>
+            <li><strong style="color:var(--accent-red-text);">●</strong> ${esc(hasUnusedSpy ? t.ruleSpy2Peggy : t.ruleSpy2)}</li>
+            <li><strong style="color:var(--accent-green-text);">●</strong> ${esc(t.ruleFail1)}</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-narrow">
+        <button type="button" data-action="go-to-scoring" class="btn btn-primary btn-lg btn-block">
+          <span>${esc(t.goToScoring)}</span>
+          ${icon('chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 7B: ROUND SCORING (Quick Presets + Player Steppers)
+   ============================================================ */
+function renderRoundScoringScreen() {
+  const t = T();
+  const players = getActivePlayers();
+  const round = state.round;
+  const targetScore = state.config.targetScore;
+  const spySet = new Set(round.spyPlayerIds);
+
+  const livePlayers = players.map((p) => {
+    const earned = round.roundPoints[p.id] ?? 0;
+    return { ...p, earned, liveTotal: p.score + earned };
+  });
+  const winners = livePlayers.filter((p) => p.liveTotal >= targetScore);
+  const hasWinner = winners.length > 0;
+
+  return `
+    <div class="screen-frame screen-medium anim-${state.navDirection}">
+      <div class="screen-head" style="margin-bottom:0.5rem;">
+        <div>
+          <div class="meta-line tabular-nums">
+            ${esc(t.scoringEyebrow(round.roundNumber, targetScore, pluralizePoints(targetScore, state.config.uiLang)))}
+          </div>
+          <h1 class="screen-title">${esc(t.scoringTitle)}</h1>
+        </div>
+      </div>
+
+      <div class="quick-score-bar">
+        <button type="button" data-action="preset-spies-2" class="btn btn-danger-soft btn-xs">${esc(t.quickSpies2)}</button>
+        <button type="button" data-action="preset-citizens-1" class="btn btn-subtle btn-xs">${esc(t.quickCitizens1)}</button>
+        <button type="button" data-action="preset-reset-scores" class="btn btn-secondary btn-xs">${esc(t.quickReset)}</button>
+      </div>
+
+      <div class="screen-scroll">
+        <div class="score-list">
+          ${livePlayers
+            .map((player) => {
+              const isSpy = spySet.has(player.id);
+              const isWinner = player.liveTotal >= targetScore;
+              return `
+                <div class="score-row ${isWinner ? 'is-winner' : ''}">
+                  <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:baseline;gap:0.45rem;flex-wrap:wrap;">
+                      <span style="font-size:0.92rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(player.name)}</span>
+                      <span style="font-size:0.72rem;font-weight:700;color:${isSpy ? 'var(--accent-red-text)' : 'var(--accent-blue-text)'};">
+                        ${esc(isSpy ? t.spyTag : t.citizenTag)}
+                      </span>
+                      ${isWinner ? `<span style="font-size:0.72rem;font-weight:800;color:var(--accent-amber-strong);">· ${esc(t.winnerTag)}</span>` : ''}
+                    </div>
+                    <div class="meta-line font-mono tabular-nums" style="margin-top:0.15rem;">
+                      ${esc(t.totalPoints(player.liveTotal, targetScore))}
+                    </div>
+                  </div>
+
+                  <div class="score-stepper">
+                    <button
+                      type="button"
+                      data-score-player="${esc(player.id)}"
+                      data-score-delta="-1"
+                      ${player.earned <= 0 ? 'disabled' : ''}
+                      class="icon-btn icon-btn-subtle"
+                      style="min-width:40px;min-height:40px;"
+                      aria-label="-1"
+                    >
+                      ${icon('minus', 'icon-svg-sm')}
+                    </button>
+                    <span class="score-delta tabular-nums">+${player.earned}</span>
+                    <button
+                      type="button"
+                      data-score-player="${esc(player.id)}"
+                      data-score-delta="1"
+                      class="icon-btn icon-btn-accent"
+                      style="min-width:40px;min-height:40px;"
+                      aria-label="+1"
+                    >
+                      ${icon('plus', 'icon-svg-sm')}
+                    </button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-medium">
+        <button type="button" data-action="back-to-reveal-summary" class="icon-btn" style="min-width:52px;min-height:52px;border-radius:0.85rem;" aria-label="Back">
+          ${icon('chevronLeft')}
+        </button>
+        <button type="button" data-action="commit-round-scores" class="btn btn-primary btn-lg btn-grow">
+          <span>${esc(hasWinner ? t.finishMatchBtn : t.nextRoundBtn)}</span>
+          ${icon(hasWinner ? 'trophy' : 'chevronRight')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 8: MATCH VICTORY PODIUM
+   ============================================================ */
+function renderMatchVictoryScreen() {
+  const t = T();
+  const players = getActivePlayers();
+  const round = state.round;
+  const targetScore = state.config.targetScore;
+  const sorted = [...players].sort((a, b) => b.score - a.score);
+  const topScore = sorted[0]?.score ?? 0;
+  const winners = sorted.filter((p) => p.score >= targetScore || p.score === topScore);
+
+  return `
+    <div class="screen-frame screen-narrow anim-${state.navDirection}">
+      <div class="screen-center" style="justify-content:flex-start;padding-top:0.25rem;">
+        <section class="card card-accent-amber victory-card">
+          <div class="victory-trophy">${icon('trophy', 'icon-svg-lg')}</div>
+          <div class="meta-line tabular-nums">${esc(t.victoryEyebrow(round.roundNumber))}</div>
+          <div class="meta-line" style="color:var(--accent-amber-strong);">${esc(winners.length === 1 ? t.victorySingle : t.victoryMulti)}</div>
+          <h1 class="font-display" style="font-size:2rem;line-height:1.1;">
+            ${esc(winners.map((w) => w.name).join(', '))}
+          </h1>
+        </section>
+
+        <div class="screen-scroll">
+          <div style="display:flex;flex-direction:column;gap:0.45rem;">
+            ${sorted
+              .map(
+                (p, idx) => `
+              <div class="score-row ${idx === 0 ? 'is-winner' : ''}">
+                <div style="display:flex;align-items:center;gap:0.65rem;min-width:0;">
+                  <span class="font-mono" style="font-weight:700;color:var(--text-muted);width:1.4rem;">#${idx + 1}</span>
+                  <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.name)}</span>
+                </div>
+                <span class="font-mono tabular-nums" style="font-weight:700;font-size:1rem;">${p.score}</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-narrow">
+        <button type="button" data-action="victory-home" class="btn btn-secondary btn-lg">
+          ${icon('home')}
+          <span>${esc(t.toHomeBtn)}</span>
+        </button>
+        <button type="button" data-action="rematch" class="btn btn-primary btn-lg btn-grow">
+          ${icon('rotateCcw')}
+          <span>${esc(t.rematchBtn)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   SCREEN 9: RULES (Single-Screen Tabbed Rules!)
+   ============================================================ */
+function renderRulesScreen() {
+  const t = T();
+  const activeTab = Math.min(t.rulesContent.length - 1, Math.max(0, state.rulesTabIdx));
+  const section = t.rulesContent[activeTab];
+
+  return `
+    <div class="screen-frame screen-medium anim-${state.navDirection}">
+      <div class="screen-head" style="margin-bottom:0.65rem;">
+        <div>
+          <h1 class="screen-title">${esc(t.rulesTitle)}</h1>
+        </div>
+      </div>
+
+      <div class="rules-tabs" role="tablist">
+        ${t.rulesTabs
+          .map(
+            (label, idx) => `
+          <button type="button" role="tab" aria-selected="${idx === activeTab}" data-rules-tab="${idx}" class="rules-tab-btn ${idx === activeTab ? 'active' : ''}">
+            ${esc(label)}
+          </button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="screen-scroll">
+        <section class="card anim-fade">
+          <h2 class="section-heading font-display" style="font-size:1.3rem;">${esc(section.title)}</h2>
+          <ul class="rules-list">
+            ${section.items.map((item) => `<li>${esc(item)}</li>`).join('')}
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="bottom-dock-inner screen-medium">
+        <button type="button" data-action="close-rules" class="btn btn-dark btn-lg btn-block">
+          ${icon('chevronLeft')}
+          <span>${esc(t.close)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================
+   MODALS & BOTTOM SHEETS
+   ============================================================ */
+function renderModals() {
+  const t = T();
+  const c = state.config;
+  let html = '';
+
+  // 1. Logo Exit Modal
+  if (state.exitModalOpen) {
+    const inGame = GAME_PAGES.has(state.currentPage) && state.round !== null;
+    html += `
+      <div class="modal-backdrop" data-backdrop="close-exit" role="dialog" aria-modal="true" aria-labelledby="exit-title">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2 id="exit-title" class="section-heading font-display" style="font-size:1.3rem;">${esc(t.exitTitle)}</h2>
+            <button type="button" data-action="close-exit" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            <p class="muted-copy">${esc(inGame ? t.exitActiveDesc : t.exitSetupDesc)}</p>
+            <div style="display:flex;flex-direction:column;gap:0.55rem;margin-top:0.25rem;">
+              ${
+                inGame
+                  ? `
+                    <button type="button" data-action="exit-save-home" class="btn btn-blue btn-lg btn-block">
+                      ${icon('home')}
+                      <span>${esc(t.saveAndHome)}</span>
+                    </button>
+                    <button type="button" data-action="exit-delete-home" class="btn btn-danger-soft btn-lg btn-block">
+                      ${icon('trash2')}
+                      <span>${esc(t.endAndDelete)}</span>
+                    </button>
+                  `
+                  : `
+                    <button type="button" data-action="go-home-direct" class="btn btn-primary btn-lg btn-block">
+                      ${icon('home')}
+                      <span>${esc(t.goHomeSimple)}</span>
+                    </button>
+                  `
+              }
+              <button type="button" data-action="close-exit" class="btn btn-subtle btn-block">${esc(t.cancel)}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 2. Delete Saved Game Confirm Modal (from Home)
+  if (state.deleteSavedModalOpen) {
+    html += `
+      <div class="modal-backdrop" data-backdrop="close-delete-saved" role="dialog" aria-modal="true" aria-labelledby="del-saved-title">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2 id="del-saved-title" class="section-heading font-display" style="font-size:1.3rem;">${esc(t.deleteSavedTitle)}</h2>
+            <button type="button" data-action="close-delete-saved" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            <p class="muted-copy">${esc(t.deleteSavedDesc)}</p>
+          </div>
+          <div class="sheet-footer">
+            <button type="button" data-action="close-delete-saved" class="btn btn-subtle btn-grow">${esc(t.cancel)}</button>
+            <button type="button" data-action="confirm-delete-saved" class="btn btn-primary btn-grow">${esc(t.deleteConfirm)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 3. Settings Bottom Sheet / Modal
+  if (state.settingsOpen) {
+    const deckStats = getDeckStats(state.packs, c.selectedPackIds, state.usedWordKeys, c.languageMode);
+    const { isInstallable, isInstalled, isIOS } = state.pwa;
+    const wl = state.wakeLock;
+
+    html += `
+      <div class="modal-backdrop" data-backdrop="close-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2 id="settings-title" class="section-heading font-display" style="font-size:1.35rem;">${esc(t.settingsTitle)}</h2>
+            <button type="button" data-action="close-settings" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            <div class="settings-group">
+              <div class="settings-group-title">${esc(t.themeLabel)}</div>
+              <div class="seg-row seg-2">
+                <button type="button" data-set-theme="light" class="seg-btn ${c.theme === 'light' ? 'active-dark' : ''}" style="display:flex;align-items:center;justify-content:center;gap:0.4rem;">
+                  ${icon('sun', 'icon-svg-sm')}
+                  <span>${esc(t.themeLight)}</span>
+                </button>
+                <button type="button" data-set-theme="dark" class="seg-btn ${c.theme === 'dark' ? 'active-dark' : ''}" style="display:flex;align-items:center;justify-content:center;gap:0.4rem;">
+                  ${icon('moon', 'icon-svg-sm')}
+                  <span>${esc(t.themeDark)}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <label class="settings-row" style="cursor:pointer;">
+                <div>
+                  <div class="toggle-title">${esc(t.keepAwakeLabel)}</div>
+                  <div class="toggle-sub">
+                    ${
+                      !wl.supported
+                        ? esc(t.keepAwakeUnsupported)
+                        : wl.active && c.keepScreenAwake
+                          ? `${esc(t.keepAwakeDesc)} · ${esc(t.keepAwakeActive)}`
+                          : esc(t.keepAwakeDesc)
+                    }
+                  </div>
+                </div>
+                <input type="checkbox" data-setting-toggle="keepScreenAwake" ${c.keepScreenAwake ? 'checked' : ''} ${!wl.supported ? 'disabled' : ''} class="switch-input" />
+              </label>
+
+              <label class="settings-row" style="cursor:pointer;">
+                <div class="toggle-title">${esc(t.soundLabel)}</div>
+                <input type="checkbox" data-setting-toggle="soundEnabled" ${c.soundEnabled ? 'checked' : ''} class="switch-input" />
+              </label>
+
+              <label class="settings-row" style="cursor:pointer;">
+                <div class="toggle-title">${esc(t.vibrationLabel)}</div>
+                <input type="checkbox" data-setting-toggle="vibrationEnabled" ${c.vibrationEnabled ? 'checked' : ''} class="switch-input" />
+              </label>
+
+              <label class="settings-row" style="cursor:pointer;">
+                <div>
+                  <div class="toggle-title">${esc(t.reloadGuardLabel)}</div>
+                  <div class="toggle-sub">${esc(t.reloadGuardDesc)}</div>
+                </div>
+                <input type="checkbox" data-setting-toggle="reloadGuard" ${c.reloadGuard ? 'checked' : ''} class="switch-input" />
+              </label>
+            </div>
+
+            <div class="settings-group">
+              <div class="settings-group-title">${esc(t.deckMemoryTitle)}</div>
+              <div class="settings-row" style="flex-direction:column;align-items:stretch;gap:0.6rem;">
+                <div class="muted-copy tabular-nums">${esc(t.deckMemoryDesc(deckStats.used, deckStats.total))}</div>
+                <button type="button" data-action="reset-used-words" ${state.usedWordKeys.size === 0 ? 'disabled' : ''} class="btn btn-secondary btn-sm btn-block">
+                  ${icon('rotateCcw', 'icon-svg-sm')}
+                  <span>${esc(t.resetDeckBtn)}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <div class="settings-group-title">${esc(t.offlineSectionTitle)}</div>
+              <div class="settings-row" style="flex-direction:column;align-items:stretch;gap:0.6rem;">
+                <div class="muted-copy">${esc(t.offlineSectionDesc)}</div>
+
+                ${
+                  isInstalled
+                    ? `<div class="notice-box notice-green">${icon('shieldCheck', 'icon-svg-sm')}<span>${esc(t.installedBadge)}</span></div>`
+                    : isInstallable
+                      ? `<button type="button" data-action="pwa-install" class="btn btn-blue btn-sm btn-block">${icon('download', 'icon-svg-sm')}<span>${esc(t.installBtn)}</span></button>`
+                      : isIOS
+                        ? `<button type="button" data-action="pwa-ios-guide" class="btn btn-blue btn-sm btn-block">${icon('share', 'icon-svg-sm')}<span>${esc(t.installIosBtn)}</span></button>`
+                        : `<button type="button" data-action="pwa-ios-guide" class="btn btn-secondary btn-sm btn-block">${icon('download', 'icon-svg-sm')}<span>${esc(t.installBtn)}</span></button>`
+                }
+
+                <button type="button" data-action="reinstall-app" ${state.updatingApp ? 'disabled' : ''} class="btn btn-secondary btn-sm btn-block">
+                  ${icon('refreshCw', 'icon-svg-sm')}
+                  <span>${esc(state.updatingApp ? t.reinstallingBtn : t.reinstallBtn)}</span>
+                </button>
+                <div style="font-size:0.71rem;line-height:1.45;color:var(--text-muted);">${esc(t.reinstallHint)}</div>
+              </div>
+            </div>
+
+            <button type="button" data-action="open-rules-from-settings" class="btn btn-subtle btn-block">
+              ${icon('bookOpen', 'icon-svg-sm')}
+              <span>${esc(t.openRulesInSettings)}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 4. Player History Sheet
+  if (state.historySheetOpen) {
+    const players = getActivePlayers();
+    const safeIdx = Math.min(state.activeSlotIdx, Math.max(0, players.length - 1));
+    const { effective } = computeDuplicateSet(players);
+    const currentNamesLower = new Set(effective);
+
+    html += `
+      <div class="modal-backdrop" data-backdrop="close-history-sheet" role="dialog" aria-modal="true">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <div>
+              <h2 class="section-heading font-display" style="font-size:1.3rem;">${esc(t.historyModalTitle)}</h2>
+              <div class="meta-line">${esc(t.historyModalSub(safeIdx + 1))}</div>
+            </div>
+            <button type="button" data-action="close-history-sheet" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            ${
+              state.playerHistory.length === 0
+                ? `<p class="muted-copy">${esc(t.historyEmpty)}</p>`
+                : state.playerHistory
                     .map((savedName) => {
                       const lower = savedName.trim().toLowerCase();
                       const alreadyInRoster = currentNamesLower.has(lower);
@@ -495,922 +1799,153 @@ function renderPlayersSetupPage() {
                         (_, idx) => idx !== safeIdx && effective[idx] === lower
                       );
                       return `
-                      <div class="history-item">
-                        <button type="button" data-pick-history="${esc(savedName)}" ${isInOtherSeat ? 'disabled' : ''} class="history-pick-btn">
-                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(savedName)}</span>
-                          <span style="font-size:0.75rem;font-weight:400;color:var(--text-secondary);flex-shrink:0;">${alreadyInRoster ? 'В составе' : 'Добавить'}</span>
-                        </button>
-                        <button type="button" data-remove-history="${esc(savedName)}" aria-label="Удалить ${esc(savedName)} из истории" title="Удалить из истории" class="icon-btn danger" style="border:none;background:transparent;color:var(--text-muted);">
-                          ${icon('trash2')}
-                        </button>
-                      </div>`;
+                        <div class="settings-row" style="padding:0.4rem 0.55rem;">
+                          <button type="button" data-pick-history="${esc(savedName)}" ${isInOtherSeat ? 'disabled' : ''} class="btn btn-grow" style="justify-content:space-between;min-height:40px;padding:0 0.5rem;background:transparent;">
+                            <span style="overflow:hidden;text-overflow:ellipsis;">${esc(savedName)}</span>
+                            <span style="font-size:0.74rem;font-weight:600;color:var(--text-secondary);">${esc(alreadyInRoster ? t.inRoster : t.addLabel)}</span>
+                          </button>
+                          <button type="button" data-remove-history="${esc(savedName)}" class="icon-btn icon-btn-ghost" style="min-width:36px;min-height:36px;color:var(--accent-red-text);" aria-label="Remove">
+                            ${icon('trash2', 'icon-svg-sm')}
+                          </button>
+                        </div>
+                      `;
                     })
-                    .join('')}
-                </div>`
-          }
-        </section>
-      </div>
-
-      <div class="mobile-sticky-bar mobile-only">
-        <button type="button" data-action="go-packs" data-mobile-next ${hasDuplicates ? 'disabled' : ''} class="btn btn-primary btn-lg btn-block">
-          <span data-mobile-next-label>${hasDuplicates ? 'Исправьте дубликаты имён' : 'Далее: паки и правила'}</span>
-          ${icon('chevronRight')}
-        </button>
-      </div>
-    </div>
-  `;
-}
-
-function renderPacksAndRulesPage() {
-  const playerCount = getActivePlayers().length;
-  const selectedPacks = state.packs.filter((p) => state.config.selectedPackIds.includes(p.id));
-  const totalWords = selectedPacks.reduce((sum, p) => sum + p.words.length, 0);
-  const hintsApplicable = playerCount >= 7;
-  const c = state.config;
-
-  return `
-    <div class="page page-2xl">
-      <div class="page-header">
-        <div>
-          <div class="eyebrow">Шаг 2 из 2 · ${playerCount} игроков</div>
-          <h1 class="page-title">Выбор паков и правила</h1>
-          <p class="page-subtitle">
-            Паки из <code class="code-chip">word-packs/</code> подключаются с описанием и словами (RU + EN) и работают полностью офлайн.
-          </p>
-        </div>
-        <div class="header-actions desktop-only-flex" style="display:none;">
-          <button type="button" data-action="back-to-players" class="btn btn-secondary btn-lg">
-            ${icon('chevronLeft')}
-            Игроки
-          </button>
-          <button type="button" data-action="start-game" ${selectedPacks.length === 0 ? 'disabled' : ''} class="btn btn-primary btn-lg">
-            Начать игру
-            ${icon('chevronRight')}
-          </button>
-        </div>
-      </div>
-
-      <div class="split-grid">
-        <section class="card">
-          <div class="card-header-row">
-            <div>
-              <h2 class="section-title">Паки слов (${state.packs.length})</h2>
-              <div class="section-sub tabular-nums" style="display:flex;flex-wrap:wrap;gap:0.4rem 0.75rem;align-items:center;">
-                <span>Выбрано: ${selectedPacks.length} · Слов в пуле: ${totalWords}</span>
-                ${
-                  state.packs.length > 1
-                    ? `<span style="display:inline-flex;align-items:center;gap:0.45rem;">
-                        <button type="button" data-action="select-all-packs" class="link-btn">Выбрать все</button>
-                        <span style="opacity:0.3;">·</span>
-                        <button type="button" data-action="select-base-pack" class="link-btn muted">Только базовый</button>
-                      </span>`
-                    : ''
-                }
-              </div>
-            </div>
-
-            <div style="display:flex;align-items:center;gap:0.35rem;flex-shrink:0;">
-              <button type="button" data-action="refresh-packs" ${state.packsLoading ? 'disabled' : ''} aria-label="Обновить паки" title="Обновить паки" class="icon-btn" style="min-width:44px;min-height:44px;background:var(--surface-subtle);">
-                ${icon('refreshCw')}
-              </button>
-              <button type="button" data-action="trigger-upload-pack" aria-label="Загрузить .json пак" title="Загрузить .json пак" class="icon-btn active" style="min-width:44px;min-height:44px;">
-                ${icon('upload')}
-              </button>
-              <button type="button" data-action="download-template" aria-label="Скачать шаблон .json" title="Скачать шаблон .json" class="icon-btn" style="min-width:44px;min-height:44px;background:var(--surface-subtle);">
-                ${icon('download')}
-              </button>
-              <input id="pack-file-input" type="file" accept=".json,application/json" class="hidden" />
-            </div>
-          </div>
-
-          ${
-            state.packFeedback
-              ? `<div class="banner ${state.packFeedback.ok ? 'banner-green' : 'banner-red'}" style="margin-top:1rem;font-size:0.75rem;">${esc(state.packFeedback.text)}</div>`
-              : ''
-          }
-
-          <div class="packs-scroll">
-            ${state.packs
-              .map((pack) => {
-                const selected = c.selectedPackIds.includes(pack.id);
-                const isExpanded = state.expandedPackId === pack.id;
-                return `
-                <article class="pack-card ${selected ? 'selected' : ''}">
-                  <div class="pack-row">
-                    <button type="button" data-toggle-pack="${esc(pack.id)}" class="pack-select-btn">
-                      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
-                        <span class="pack-checkbox ${selected ? 'checked' : ''}">${icon('check')}</span>
-                        <span class="font-display" style="font-size:1.125rem;font-weight:600;">${esc(pack.title)}</span>
-                        ${pack.isCustom ? `<span class="pill-badge pill-neutral">Свой</span>` : ''}
-                      </div>
-                      <p style="margin:0.35rem 0 0;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">${esc(pack.description)}</p>
-                      <div class="tabular-nums" style="margin-top:0.5rem;font-size:0.75rem;color:var(--text-muted);">
-                        ${pack.words.length} слов · ${esc(pack.difficulty)} · ${esc(pack.fileName)}
-                      </div>
-                    </button>
-
-                    <div style="display:flex;align-items:center;gap:0.35rem;flex-shrink:0;">
-                      ${
-                        pack.isCustom
-                          ? `<button type="button" data-delete-pack="${esc(pack.id)}" aria-label="Удалить пользовательский пак ${esc(pack.title)}" title="Удалить пользовательский пак" class="icon-btn danger" style="min-width:44px;min-height:44px;">${icon('trash2')}</button>`
-                          : ''
-                      }
-                      <button type="button" data-expand-pack="${esc(pack.id)}" aria-label="${isExpanded ? 'Свернуть слова' : 'Показать слова'}" title="${isExpanded ? 'Свернуть слова' : 'Просмотр слов'}" class="icon-btn" style="min-width:44px;min-height:44px;">
-                        ${icon(isExpanded ? 'chevronUp' : 'chevronDown')}
-                      </button>
-                    </div>
-                  </div>
-
-                  ${
-                    isExpanded
-                      ? `<div class="pack-words-grid">
-                          ${pack.words
-                            .map(
-                              (w) => `
-                            <div class="word-chip">
-                              <div style="font-size:0.75rem;font-weight:600;">${esc(w.ru)}</div>
-                              <div style="font-size:0.6875rem;color:var(--text-secondary);">${esc(w.en)}</div>
-                            </div>`
-                            )
-                            .join('')}
-                        </div>`
-                      : ''
-                  }
-                </article>
-              `;
-              })
-              .join('')}
-          </div>
-        </section>
-
-        <section class="card" style="display:flex;flex-direction:column;gap:1rem;">
-          <div style="border-bottom:1px solid var(--border-subtle);padding-bottom:0.85rem;">
-            <div style="font-size:0.6875rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--accent-red);">Подстройка правил</div>
-            <h2 class="section-title" style="font-size:1.5rem;margin-top:0.15rem;">Режимы, таймер и очки</h2>
-            <p class="section-sub">Настройте правила под свою компанию перед стартом партии.</p>
-          </div>
-
-          <label class="subcard rule-toggle-row">
-            <div>
-              <div style="font-size:0.875rem;font-weight:600;">Режим «Лидеры миссии»</div>
-              <div style="margin-top:0.2rem;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">Первый игрок зачитывает роль и задаёт тему-ограничение для слов всего раунда.</div>
-            </div>
-            <input type="checkbox" data-rule-toggle="enableMissionLeaders" ${c.enableMissionLeaders ? 'checked' : ''} class="rule-checkbox" />
-          </label>
-
-          <div class="banner ${hintsApplicable ? 'banner-blue' : 'banner-amber'}" style="padding:0.9rem;">
-            <label class="rule-toggle-row">
-              <div>
-                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem;">
-                  <span style="font-size:0.875rem;font-weight:600;color:var(--text-primary);">Подсказки мирным гражданам</span>
-                  <span class="pill-badge ${hintsApplicable ? 'pill-blue-soft' : 'pill-amber'}">
-                    ${hintsApplicable ? `Активно · ${playerCount} игроков` : `Только при 7–8 игроках (сейчас ${playerCount})`}
-                  </span>
-                </div>
-                <div style="margin-top:0.3rem;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">
-                  Применяются <strong style="color:var(--text-primary);">только при 7–8 игроках</strong>: каждый честный гражданин получает имя гарантированно честного участника.
-                  ${
-                    !hintsApplicable
-                      ? `<span style="display:block;margin-top:0.25rem;color:var(--accent-amber-text);">При ${playerCount} игроках подсказки в этой партии выдаваться не будут.</span>`
-                      : ''
-                  }
-                </div>
-              </div>
-              <input type="checkbox" data-rule-toggle="enableCitizenHints" ${c.enableCitizenHints ? 'checked' : ''} class="rule-checkbox" />
-            </label>
-
-            ${
-              c.enableCitizenHints
-                ? `<div style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border-subtle);">
-                    <div style="font-size:0.75rem;font-weight:500;color:var(--text-secondary);">Режим подсказки (для 7–8 игроков):</div>
-                    <div class="seg-grid-2">
-                      <button type="button" data-hint-mode="CLASSIC_SINGLE" class="seg-btn ${c.citizenHintMode === 'CLASSIC_SINGLE' ? 'active-blue' : ''}" style="min-height:40px;font-size:0.75rem;">Один общий (классика)</button>
-                      <button type="button" data-hint-mode="UNIQUE_EACH" class="seg-btn ${c.citizenHintMode === 'UNIQUE_EACH' ? 'active-blue' : ''}" style="min-height:40px;font-size:0.75rem;">Каждому разный</button>
-                    </div>
-                    <p style="margin:0.4rem 0 0;font-size:0.6875rem;line-height:1.5;color:var(--text-muted);">
-                      ${
-                        c.citizenHintMode === 'CLASSIC_SINGLE'
-                          ? 'Как в настольной версии: все честные граждане видят одного и того же гарантированно честного игрока.'
-                          : 'Каждому гражданину показывается свой честный игрок без повторений.'
-                      }
-                    </p>
-                  </div>`
-                : ''
+                    .join('')
             }
-          </div>
-
-          <div>
-            <div style="font-size:0.875rem;font-weight:600;">Таймер на ход и раздумье</div>
-            <div class="seg-grid-5">
-              ${[0, 30, 45, 60, 90]
-                .map(
-                  (sec) => `
-                <button type="button" data-timer-sec="${sec}" class="seg-btn font-mono ${c.timerSeconds === sec ? 'active-blue' : ''}" style="font-size:0.75rem;">
-                  ${sec === 0 ? 'Выкл' : `${sec}с`}
-                </button>`
-                )
-                .join('')}
-            </div>
-          </div>
-
-          <div>
-            <div style="font-size:0.875rem;font-weight:600;">Язык слова-пароля</div>
-            <div class="seg-grid-3">
-              ${[
-                { id: 'BOTH', label: 'RU + EN' },
-                { id: 'RU_ONLY', label: 'RU' },
-                { id: 'EN_ONLY', label: 'EN' },
-              ]
-                .map(
-                  (item) => `
-                <button type="button" data-lang-mode="${item.id}" class="seg-btn ${c.languageMode === item.id ? 'active-dark' : ''}" style="font-size:0.75rem;">
-                  ${item.label}
-                </button>`
-                )
-                .join('')}
-            </div>
-          </div>
-
-          <div>
-            <div style="font-size:0.875rem;font-weight:600;">Очков до победы</div>
-            <div class="seg-grid-3">
-              ${[3, 5, 7]
-                .map(
-                  (pts) => `
-                <button type="button" data-target-score="${pts}" class="seg-btn font-mono ${c.targetScore === pts ? 'active-dark' : ''}" style="font-size:0.75rem;">
-                  ${pts}
-                </button>`
-                )
-                .join('')}
-            </div>
-          </div>
-
-          <div class="subcard">
-            <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Кто получает очки по итогам голосования</div>
-            <ul style="margin:0.6rem 0 0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:0.45rem;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">
-              <li>
-                <strong style="color:var(--accent-blue-text);">+2 очка гражданам:</strong> получает каждый мирный, верно указавший на обоих шпионов (угадавший одного — 0).
-              </li>
-              <li>
-                <strong style="color:var(--accent-red-text);">+2 очка шпионам:</strong> если ни один мирный не назвал обоих шпионов, а ${
-                  playerCount === 3
-                    ? 'шпионы узнали друг друга (или единственный шпион указал на себя и 4-й блокнот).'
-                    : 'оба шпиона указали друг на друга.'
-                }
-              </li>
-              <li>
-                <strong style="color:var(--accent-green-text);">+1 очко всем мирным:</strong> если мирные не нашли пару и шпионы ошиблись, не узнав друг друга (сбой связи).
-              </li>
-            </ul>
-            ${
-              playerCount === 3
-                ? `<div style="margin-top:0.6rem;padding-top:0.5rem;border-top:1px solid var(--border-subtle);font-size:0.6875rem;line-height:1.5;color:var(--accent-amber-text);">
-                    Для 3 игроков на столе участвует 4-й блокнот (Пегги) — один из шпионов может оказаться в нём.
-                  </div>`
-                : ''
-            }
-          </div>
-        </section>
-      </div>
-
-      <div class="mobile-sticky-bar mobile-only">
-        <button type="button" data-action="back-to-players" aria-label="Назад к выбору игроков" class="btn btn-secondary" style="min-width:48px;min-height:48px;padding:0;">
-          ${icon('chevronLeft')}
-        </button>
-        <button type="button" data-action="start-game" ${selectedPacks.length === 0 ? 'disabled' : ''} class="btn btn-primary btn-lg" style="flex:1;">
-          Начать игру
-          ${icon('chevronRight')}
-        </button>
-      </div>
-    </div>
-  `;
-}
-
-function renderPassRevealPage() {
-  const players = getActivePlayers();
-  const round = state.round;
-  const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
-  const currentPlayer = ordered[round.revealIndex] ?? ordered[0];
-  const isLast = round.revealIndex >= ordered.length - 1;
-  const isSpy = round.spyPlayerIds.includes(currentPlayer.id);
-  const hintTarget = round.citizenHints[currentPlayer.id];
-  const isSelfAnchor =
-    Boolean(round.citizenHintAnchorId) && round.citizenHintAnchorId === currentPlayer.id;
-
-  return `
-    <div class="page page-sm">
-      <div class="card-header-row eyebrow tabular-nums">
-        <span>Раунд ${round.roundNumber} · Раздача ролей</span>
-        <span>Игрок ${round.revealIndex + 1} из ${ordered.length}</span>
-      </div>
-
-      <div class="reveal-progress" style="grid-template-columns:repeat(${ordered.length}, minmax(0, 1fr));">
-        ${ordered
-          .map(
-            (_, idx) =>
-              `<div class="reveal-step ${idx < round.revealIndex ? 'done' : idx === round.revealIndex ? 'current' : ''}"></div>`
-          )
-          .join('')}
-      </div>
-
-      ${
-        !state.revealed && round.missionConstraint && round.revealIndex === 0
-          ? `<div class="banner banner-amber" style="margin-top:1.25rem;">
-              <div style="display:flex;align-items:center;gap:0.45rem;font-size:0.75rem;font-weight:700;">
-                ${icon('shieldAlert')}
-                Лидер миссии: ${esc(round.missionConstraint.leaderName)} · Персонаж «${esc(round.missionConstraint.leaderCharacterName)}»
-              </div>
-              <p style="margin:0.4rem 0 0;font-size:0.75rem;font-style:italic;">«${esc(round.missionConstraint.leaderBio)}»</p>
-              <div style="margin-top:0.65rem;padding-top:0.65rem;border-top:1px solid var(--accent-amber-border);">
-                <div style="font-size:0.75rem;font-weight:700;">Ограничение: ${esc(round.missionConstraint.title)}</div>
-                <p style="margin:0.2rem 0 0;font-size:0.875rem;color:var(--text-primary);">${esc(round.missionConstraint.constraint)}</p>
-                <p style="margin:0.25rem 0 0;font-size:0.75rem;">Примеры: ${esc(round.missionConstraint.examples)}</p>
-              </div>
-            </div>`
-          : ''
-      }
-
-      ${
-        !state.revealed
-          ? `<section class="card" style="margin-top:1.25rem;text-align:center;padding:1.75rem;">
-              <div style="margin:0 auto;width:3.5rem;height:3.5rem;border-radius:1rem;background:var(--surface-hover);display:flex;align-items:center;justify-content:center;">
-                ${icon('eyeOff', 'icon-svg-lg')}
-              </div>
-              <p style="margin:1.25rem 0 0;font-size:0.875rem;font-weight:500;color:var(--text-secondary);">Передайте телефон игроку</p>
-              <h1 class="font-display" style="margin-top:0.25rem;font-size:2.35rem;font-weight:700;">${esc(currentPlayer.name)}</h1>
-              ${
-                round.revealIndex === 0
-                  ? `<p style="margin:0.35rem 0 0;font-size:0.75rem;font-weight:600;color:var(--accent-amber-strong);">Ходит первым в этом раунде</p>`
-                  : ''
-              }
-              <p style="margin:1rem auto 0;max-width:22rem;font-size:0.75rem;line-height:1.6;color:var(--text-secondary);">
-                Убедитесь, что никто другой не смотрит на экран. Зажмите кнопку ниже и удерживайте её, чтобы открыть роль и пароль.
-              </p>
-
-              <button type="button" data-hold-reveal class="hold-btn" aria-label="Удерживайте кнопку для показа роли">
-                <span data-hold-fill class="hold-btn-fill" style="width:0%;"></span>
-                <span class="hold-btn-label">
-                  ${icon('eye')}
-                  <span data-hold-text>Удерживайте, чтобы показать роль</span>
-                </span>
-              </button>
-            </section>`
-          : `<section class="card card-paper" style="margin-top:1.25rem;padding:1.75rem;">
-              <div class="card-header-row tabular-nums" style="font-size:0.75rem;font-weight:600;color:#525866;">
-                <span>${esc(currentPlayer.name)}</span>
-                <span>Блокнот: ${esc(currentPlayer.characterName)}</span>
-              </div>
-
-              ${
-                isSpy
-                  ? `<div style="margin-top:1.25rem;">
-                      <span class="pill-badge pill-red" style="text-transform:uppercase;letter-spacing:0.05em;padding:0.25rem 0.7rem;">Вы — Шпион</span>
-                      <div style="margin-top:1.25rem;border-radius:0.75rem;border:1px solid rgba(20,23,31,0.14);background:#f7f5f0;padding:1.25rem;text-align:center;">
-                        <div style="font-size:0.75rem;font-weight:500;color:#525866;">Ваш секретный пароль (${esc(round.packTitle)})</div>
-                        <div style="margin-top:0.5rem;">${renderWordDisplay(round.password, 'lg')}</div>
-                      </div>
-                      <ul style="margin:1.25rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.45rem;font-size:0.75rem;line-height:1.5;color:#374151;">
-                        <li>• Найдите второго шпиона по словам на бумаге.</li>
-                        <li>• Пишите ассоциации к паролю, но не выдавайте себя гражданам.</li>
-                        <li>• Запрещено писать сам пароль или однокоренные слова.</li>
-                      </ul>
-                    </div>`
-                  : `<div style="margin-top:1.25rem;">
-                      <span class="pill-badge pill-blue" style="text-transform:uppercase;letter-spacing:0.05em;padding:0.25rem 0.7rem;">Честный гражданин</span>
-                      <div style="margin-top:1.25rem;border-radius:0.75rem;border:1px solid rgba(20,23,31,0.14);background:#f7f5f0;padding:1.25rem;">
-                        <div style="font-size:1rem;font-weight:700;color:#14171f;">В этом раунде вы не шпион</div>
-                        <p style="margin:0.4rem 0 0;font-size:0.875rem;line-height:1.55;color:#374151;">
-                          Вычислите обоих шпионов по связи между их словами. Пишите любые слова или путайте шпионов чужими ассоциациями.
-                        </p>
-                      </div>
-                      ${
-                        hintTarget
-                          ? `<div style="margin-top:1rem;border-radius:0.75rem;border:1px solid rgba(37,99,235,0.3);background:#eff6ff;padding:1rem;">
-                              <div style="display:flex;align-items:center;gap:0.45rem;font-size:0.75rem;font-weight:700;color:#1d4ed8;">
-                                ${icon('shieldCheck')}
-                                Подсказка (7–8 игроков)
-                              </div>
-                              <p style="margin:0.35rem 0 0;font-size:0.875rem;font-weight:600;color:#1e3a8a;">
-                                ${
-                                  isSelfAnchor
-                                    ? 'Общая подсказка этого раунда указывает на вас — все остальные граждане знают, что вы честный.'
-                                    : `${esc(hintTarget)} — точно честный гражданин в этом раунде.`
-                                }
-                              </p>
-                              <p style="margin:0.25rem 0 0;font-size:0.75rem;color:rgba(30,64,175,0.85);">Запрещено делиться этой подсказкой с другими игроками.</p>
-                            </div>`
-                          : ''
-                      }
-                    </div>`
-              }
-
-              ${
-                round.missionConstraint
-                  ? `<div style="margin-top:1.25rem;border-radius:0.75rem;border:1px solid rgba(217,119,6,0.3);background:#fef3c7;padding:0.85rem;font-size:0.75rem;color:#78350f;">
-                      <div><strong>Ограничение лидера (${esc(round.missionConstraint.title)}):</strong> ${esc(round.missionConstraint.constraint)}</div>
-                      <div style="margin-top:0.25rem;color:#92400e;"><strong>Примеры:</strong> ${esc(round.missionConstraint.examples)}</div>
-                    </div>`
-                  : ''
-              }
-
-              <button type="button" data-action="hide-and-pass" class="btn btn-black btn-xl btn-block" style="margin-top:1.5rem;">
-                ${isLast ? 'Скрыть и начать запись слов' : 'Скрыть и передать дальше'}
-                ${icon('chevronRight')}
-              </button>
-            </section>`
-      }
-    </div>
-  `;
-}
-
-function renderEncodingStagePage() {
-  const players = getActivePlayers();
-  const round = state.round;
-  const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
-  const activePlayer = ordered[round.encodingTurnOffset] ?? ordered[0];
-  const isFinalTurn = round.encodingCircle === 2 && round.encodingTurnOffset >= ordered.length - 1;
-  const canStepBack = round.encodingCircle === 2 || round.encodingTurnOffset > 0;
-  const totalTurns = ordered.length * 2;
-  const currentTurn = (round.encodingCircle - 1) * ordered.length + round.encodingTurnOffset + 1;
-  const remainingTurns = Math.max(0, totalTurns - currentTurn + 1);
-
-  return `
-    <div class="page page-lg">
-      <div class="card-header-row eyebrow tabular-nums" style="flex-wrap:wrap;">
-        <span>Раунд ${round.roundNumber} · Пак «${esc(round.packTitle)}»</span>
-        <span style="font-weight:700;color:var(--text-primary);">Круг ${round.encodingCircle} из 2</span>
-      </div>
-
-      <h1 class="page-title" style="margin-top:0.25rem;">Фаза кодирования</h1>
-      <p class="page-subtitle">Игроки по очереди пишут по 1 слову на бумажке и произносят его вслух.</p>
-
-      ${
-        round.missionConstraint
-          ? `<div class="banner banner-amber" style="margin-top:1rem;">
-              <div style="display:flex;align-items:center;gap:0.45rem;font-size:0.75rem;font-weight:700;">
-                ${icon('shieldAlert')}
-                Тема лидера миссии (${esc(round.missionConstraint.leaderCharacterName)}): ${esc(round.missionConstraint.title)}
-              </div>
-              <p style="margin:0.35rem 0 0;font-size:0.875rem;color:var(--text-primary);">${esc(round.missionConstraint.constraint)}</p>
-              <p style="margin:0.25rem 0 0;font-size:0.75rem;">Примеры: ${esc(round.missionConstraint.examples)}</p>
-            </div>`
-          : ''
-      }
-
-      <div class="split-grid split-grid-even" style="margin-top:1.25rem;">
-        <div style="display:flex;flex-direction:column;gap:1rem;">
-          <section class="card card-accent">
-            <div class="card-header-row eyebrow tabular-nums">
-              <span>Ход ${round.encodingTurnOffset + 1} из ${ordered.length}</span>
-              <span>${round.encodingCircle === 1 ? 'Первое слово' : 'Второе слово'}</span>
-            </div>
-
-            <div style="margin-top:0.85rem;display:flex;align-items:center;gap:0.85rem;">
-              <div style="width:3rem;height:3rem;border-radius:0.75rem;background:var(--accent-red);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-                ${icon('penLine', 'icon-svg-lg')}
-              </div>
-              <div>
-                <div class="eyebrow">Сейчас пишет на бумаге</div>
-                <div class="font-display" style="font-size:1.85rem;font-weight:700;line-height:1.15;">${esc(activePlayer.name)}</div>
-              </div>
-            </div>
-
-            <div class="subcard" style="margin-top:1rem;font-size:0.75rem;line-height:1.55;color:var(--text-secondary);">
-              Запишите 1 слово на своём листке и зачитайте его вслух. Шпионам нельзя писать пароль и однокоренные слова.
-            </div>
-
-            <div class="desktop-only-flex" style="display:none;gap:0.65rem;margin-top:1.25rem;">
-              ${
-                canStepBack
-                  ? `<button type="button" data-action="prev-encoding-turn" class="btn btn-secondary btn-lg" aria-label="Отменить последний переход" title="Шаг назад">${icon('undo2')} Назад</button>`
-                  : ''
-              }
-              <button type="button" data-action="next-encoding-turn" class="btn btn-primary btn-lg" style="flex:1;">
-                ${
-                  isFinalTurn
-                    ? 'Завершить запись и перейти к голосованию'
-                    : round.encodingTurnOffset >= ordered.length - 1
-                      ? 'Слово записано — начать 2-й круг'
-                      : 'Слово записано — следующий игрок'
-                }
-                ${icon('chevronRight')}
-              </button>
-            </div>
-          </section>
-
-          <div id="timer-slot"></div>
-        </div>
-
-        <section class="card">
-          <div class="card-header-row" style="align-items:center;">
-            <h2 class="section-title" style="font-size:1.125rem;">Очередь (Круг ${round.encodingCircle})</h2>
-            <button type="button" data-action="request-jump-voting" class="btn btn-secondary btn-sm" style="background:var(--surface-subtle);">
-              ${icon('fastForward')}
-              К голосованию
-            </button>
-          </div>
-
-          <div class="divide-list" style="margin-top:1rem;">
-            ${ordered
-              .map((player, idx) => {
-                const isDone = idx < round.encodingTurnOffset;
-                const isCurrent = idx === round.encodingTurnOffset;
-                return `
-                <div class="queue-row" style="color:${isCurrent ? 'var(--text-primary)' : isDone ? 'var(--text-secondary)' : 'var(--text-muted)'};">
-                  <div style="display:flex;align-items:center;gap:0.75rem;min-width:0;">
-                    <span class="queue-num ${isDone ? 'done' : isCurrent ? 'current' : ''}">
-                      ${isDone ? icon('check') : idx + 1}
-                    </span>
-                    <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.875rem;font-weight:600;">
-                      ${esc(player.name)}
-                      ${idx === 0 ? `<span style="margin-left:0.4rem;font-size:0.75rem;font-weight:400;color:var(--text-secondary);">Первый</span>` : ''}
-                    </div>
-                  </div>
-                  <span style="font-size:0.75rem;font-weight:500;flex-shrink:0;">
-                    ${isDone ? 'Готово' : isCurrent ? 'Пишет' : 'Ожидает'}
-                  </span>
-                </div>
-              `;
-              })
-              .join('')}
-          </div>
-        </section>
-      </div>
-
-      <div class="mobile-sticky-bar mobile-only">
-        ${
-          canStepBack
-            ? `<button type="button" data-action="prev-encoding-turn" aria-label="Шаг назад" title="Шаг назад" class="btn btn-secondary" style="min-width:48px;min-height:48px;padding:0;">${icon('undo2')}</button>`
-            : ''
-        }
-        <button type="button" data-action="next-encoding-turn" class="btn btn-primary btn-lg" style="flex:1;">
-          ${
-            isFinalTurn
-              ? 'К голосованию'
-              : round.encodingTurnOffset >= ordered.length - 1
-                ? 'Начать 2-й круг'
-                : 'Следующий игрок'
-          }
-          ${icon('chevronRight')}
-        </button>
-      </div>
-
-      ${
-        state.confirmJumpOpen
-          ? `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="early-voting-title">
-              <div class="modal-card">
-                <h2 id="early-voting-title" class="section-title" style="font-size:1.45rem;">Перейти к голосованию досрочно?</h2>
-                <p style="margin:0.6rem 0 0;font-size:0.875rem;line-height:1.55;color:var(--text-secondary);">
-                  Сейчас идёт ${round.encodingCircle}-й круг (ход игрока <strong style="color:var(--text-primary);">${esc(activePlayer.name)}</strong>). Осталось ходов до завершения записи: <strong class="font-mono" style="color:var(--text-primary);">${remainingTurns}</strong>.
-                </p>
-                <div style="margin-top:1.4rem;display:flex;gap:0.75rem;">
-                  <button type="button" data-action="cancel-jump-voting" class="btn btn-muted btn-sm" style="flex:1;min-height:44px;">Остаться</button>
-                  <button type="button" data-action="confirm-jump-voting" class="btn btn-primary btn-sm" style="flex:1;min-height:44px;">К голосованию</button>
-                </div>
-              </div>
-            </div>`
-          : ''
-      }
-    </div>
-  `;
-}
-
-function renderVotingStagePage() {
-  const playerCount = getActivePlayers().length;
-  const round = state.round;
-
-  return `
-    <div class="page page-md">
-      <div class="card-header-row eyebrow tabular-nums" style="align-items:center;">
-        <span>Раунд ${round.roundNumber} · Голосование</span>
-        <button type="button" data-action="back-to-encoding" class="btn btn-secondary btn-xs">
-          ${icon('undo2')}
-          К записи слов
-        </button>
-      </div>
-
-      <h1 class="page-title" style="margin-top:0.25rem;">Фаза голосования</h1>
-
-      <div class="banner banner-red" style="margin-top:1rem;padding:1.15rem;">
-        <div style="font-weight:700;font-size:0.875rem;">Обсуждение догадок запрещено.</div>
-        <ul style="margin:0.55rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.4rem;font-size:0.8125rem;color:var(--text-secondary);">
-          <li>• <strong style="color:var(--accent-red-text);">Шпионы</strong> на счёт «3» указывают на себя и на напарника.</li>
-          <li>• <strong style="color:var(--accent-blue-text);">Граждане</strong> указывают на двух игроков, которых считают шпионами.</li>
-          ${
-            playerCount === 3
-              ? `<li>• В партии для 3 игроков можно указывать на <strong style="color:var(--accent-amber-strong);">4-й блокнот на столе (Пегги)</strong>, если считаете, что второй шпион там.</li>`
-              : ''
-          }
-        </ul>
-      </div>
-
-      <div style="margin-top:1.25rem;display:flex;flex-direction:column;gap:1rem;">
-        <div id="timer-slot"></div>
-
-        <div class="card">
-          <div class="eyebrow">Когда все подняли руки — запустите отсчёт</div>
-          <div style="margin-top:0.65rem;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;">
-            <span data-countdown-label class="font-display" style="font-size:1.5rem;font-weight:700;">
-              ${esc(state.votingCountdownLabel ?? 'Готовы указать?')}
-            </span>
-            <button type="button" data-action="start-123" ${state.votingCounting ? 'disabled' : ''} class="btn btn-muted btn-lg">
-              ${icon('volume2')}
-              1–2–3
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="desktop-only" style="margin-top:1.5rem;width:100%;">
-        <button type="button" data-action="reveal-result" class="btn btn-primary btn-xl btn-block">
-          ${icon('eye')}
-          Показать шпионов и начислить очки
-        </button>
-      </div>
-
-      <div class="mobile-sticky-bar mobile-only">
-        <button type="button" data-action="back-to-encoding" aria-label="Вернуться к записи слов" title="К записи слов" class="btn btn-secondary" style="min-width:48px;min-height:48px;padding:0;">
-          ${icon('undo2')}
-        </button>
-        <button type="button" data-action="reveal-result" class="btn btn-primary btn-lg" style="flex:1;">
-          ${icon('eye')}
-          Показать шпионов и очки
-        </button>
-      </div>
-    </div>
-  `;
-}
-
-function renderRoundResultPage() {
-  const players = getActivePlayers();
-  const round = state.round;
-  const targetScore = state.config.targetScore;
-  const spySet = new Set(round.spyPlayerIds);
-  const hasUnusedSpy = spySet.has(UNUSED_NOTEBOOK_ID);
-  const spyNames = round.spyPlayerIds
-    .map((id) =>
-      id === UNUSED_NOTEBOOK_ID
-        ? 'Пегги (4-й блокнот на столе)'
-        : players.find((p) => p.id === id)?.name ?? ''
-    )
-    .join(' и ');
-
-  const livePlayers = players.map((p) => {
-    const earned = round.roundPoints[p.id] ?? 0;
-    return { ...p, earned, liveTotal: p.score + earned };
-  });
-
-  const winners = livePlayers.filter((p) => p.liveTotal >= targetScore);
-  const isMatchOver = winners.length > 0;
-
-  if (isMatchOver && state.victoryAwardedRound !== round.roundNumber) {
-    state.victoryAwardedRound = round.roundNumber;
-    feedbackVictory(state.config.soundEnabled, state.config.vibrationEnabled);
-  } else if (!isMatchOver) {
-    state.victoryAwardedRound = null;
-  }
-
-  return `
-    <div class="page page-md">
-      <div class="eyebrow tabular-nums">
-        Раунд ${round.roundNumber} завершён · Победа от ${targetScore} ${pluralizePoints(targetScore)}
-      </div>
-      <h1 class="page-title" style="margin-top:0.2rem;">Раскрытие и очки</h1>
-
-      <div class="grid-2" style="margin-top:1rem;">
-        <section class="banner banner-red" style="padding:1.25rem;border-radius:1rem;">
-          <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--accent-red-text);">Шпионы этого раунда</div>
-          <div class="font-display" style="margin-top:0.35rem;font-size:1.75rem;font-weight:700;">${esc(spyNames)}</div>
-          <p style="margin:0.4rem 0 0;font-size:0.75rem;color:var(--text-secondary);">Все остальные игроки за столом — честные граждане.</p>
-        </section>
-
-        <section class="card card-paper" style="box-shadow:none;">
-          <div style="font-size:0.75rem;font-weight:600;color:#525866;">Загаданный пароль</div>
-          <div style="margin-top:0.4rem;">${renderWordDisplay(round.password, 'md')}</div>
-        </section>
-      </div>
-
-      <section class="card" style="margin-top:1rem;padding:1rem;">
-        <div style="font-size:0.75rem;font-weight:700;">Как начисляются очки за раунд:</div>
-        <ul style="margin:0.45rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.3rem;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">
-          <li><strong style="color:var(--accent-blue-text);">+2 очка гражданам</strong> — кто верно указал на обоих шпионов (угадавший только одного не получает очков).</li>
-          <li><strong style="color:var(--accent-red-text);">+2 очка шпионам</strong> — если ни один гражданин не нашёл обоих шпионов, а ${
-            hasUnusedSpy
-              ? 'единственный шпион за столом указал на себя и на 4-й блокнот.'
-              : 'оба шпиона указали друг на друга.'
-          }</li>
-          <li><strong style="color:var(--accent-green-text);">+1 очко всем гражданам</strong> — если граждане не нашли пару и шпионы не узнали друг друга (сбой коммуникации).</li>
-        </ul>
-      </section>
-
-      ${
-        isMatchOver
-          ? `<section class="banner banner-amber" style="margin-top:1rem;padding:1.25rem;border-radius:1rem;">
-              <div style="display:flex;align-items:center;gap:0.45rem;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">
-                ${icon('trophy')}
-                Цель достигнута (${targetScore}+ ${pluralizePoints(targetScore)})
-              </div>
-              <div class="font-display" style="margin-top:0.3rem;font-size:1.5rem;font-weight:700;color:var(--text-primary);">
-                ${
-                  winners.length === 1
-                    ? `Победитель: ${esc(winners[0].name)}`
-                    : `Победители: ${winners.map((w) => esc(w.name)).join(', ')}`
-                }
-              </div>
-            </section>`
-          : ''
-      }
-
-      <section class="card" style="margin-top:1rem;">
-        <div class="card-header-row" style="align-items:center;">
-          <h2 class="section-title">Начисление очков</h2>
-          <span class="eyebrow">В раунде / Всего</span>
-        </div>
-
-        <div class="divide-list" style="margin-top:1rem;">
-          ${livePlayers
-            .map((player) => {
-              const isSpy = spySet.has(player.id);
-              const isLeader = player.liveTotal >= targetScore;
-              return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.85rem 0;">
-                <div style="min-width:0;flex:1;">
-                  <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:0.5rem;">
-                    <span style="font-size:0.95rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(player.name)}</span>
-                    <span style="font-size:0.75rem;font-weight:600;color:${isSpy ? 'var(--accent-red-text)' : 'var(--accent-blue-text)'};">${isSpy ? 'Шпион' : 'Гражданин'}</span>
-                    ${isLeader ? `<span style="font-size:0.75rem;font-weight:600;color:var(--accent-amber-strong);">· Победитель</span>` : ''}
-                  </div>
-                  <div class="font-mono tabular-nums" style="margin-top:0.2rem;font-size:0.75rem;color:var(--text-secondary);">
-                    В раунде: +${player.earned} · Всего: ${player.liveTotal} / ${targetScore}
-                  </div>
-                </div>
-
-                <div style="display:flex;align-items:center;gap:0.5rem;flex-shrink:0;">
-                  <button type="button" data-score-player="${esc(player.id)}" data-score-delta="-1" ${player.earned <= 0 ? 'disabled' : ''} aria-label="Уменьшить очки игрока ${esc(player.name)}" class="icon-btn" style="min-width:44px;min-height:44px;border-radius:0.75rem;background:var(--surface-subtle);">
-                    ${icon('minus')}
-                  </button>
-                  <span class="font-mono tabular-nums" style="width:2rem;text-align:center;font-size:1rem;font-weight:700;">+${player.earned}</span>
-                  <button type="button" data-score-player="${esc(player.id)}" data-score-delta="1" aria-label="Добавить очко игроку ${esc(player.name)}" class="icon-btn active" style="min-width:44px;min-height:44px;border-radius:0.75rem;">
-                    ${icon('plus')}
-                  </button>
-                </div>
-              </div>
-            `;
-            })
-            .join('')}
-        </div>
-      </section>
-
-      <div class="desktop-only-flex" style="display:none;gap:0.75rem;margin-top:1.5rem;">
-        ${
-          !isMatchOver
-            ? `<button type="button" data-action="commit-next-round" class="btn btn-primary btn-xl" style="flex:1;">Следующий раунд ${icon('chevronRight')}</button>`
-            : `<button type="button" data-action="rematch" class="btn btn-primary btn-xl" style="flex:1;">${icon('rotateCcw')} Новая партия с теми же игроками</button>
-               <button type="button" data-action="new-setup" class="btn btn-secondary btn-xl">К настройкам</button>`
-        }
-      </div>
-
-      <div class="mobile-sticky-bar mobile-only">
-        ${
-          !isMatchOver
-            ? `<button type="button" data-action="commit-next-round" class="btn btn-primary btn-lg" style="flex:1;">Следующий раунд ${icon('chevronRight')}</button>`
-            : `<button type="button" data-action="rematch" class="btn btn-primary btn-lg" style="flex:1;">${icon('rotateCcw')} Новая партия</button>
-               <button type="button" data-action="new-setup" class="btn btn-secondary btn-lg">Состав</button>`
-        }
-      </div>
-    </div>
-  `;
-}
-
-function renderRulesPage() {
-  const inActiveGame = state.round !== null;
-  const backLabel = inActiveGame ? 'К игре' : 'Назад';
-  const targetScore = state.config.targetScore;
-
-  return `
-    <div class="page page-lg">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Правила игры LINQ</h1>
-          <p class="page-subtitle">Официальные правила для 3–8 игроков со скрытыми ролями и записью слов на бумаге.</p>
-        </div>
-        <button type="button" data-action="close-rules" class="btn btn-dark">
-          ${icon('chevronLeft')}
-          ${backLabel}
-        </button>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:1.25rem;">
-        <section class="card">
-          <h2 class="section-title">01. Суть и случайная раздача ролей</h2>
-          <p style="margin:0.5rem 0 0;font-size:0.875rem;line-height:1.6;color:var(--text-secondary);">
-            В начале каждого раунда приложение случайным образом выбирает двоих <strong style="color:var(--accent-red-text);">Шпионов</strong> и одно секретное слово-пароль из выбранных паков. Остальные игроки становятся <strong style="color:var(--accent-blue-text);">Честными гражданами</strong>.
-          </p>
-          <p style="margin:0.5rem 0 0;font-size:0.875rem;line-height:1.6;color:var(--text-secondary);">
-            Телефон передаётся по кругу, чтобы каждый тайно посмотрел свою роль и пароль (если он шпион). Чтобы случайно не открыть чужую карту, кнопку показа нужно удерживать.
-          </p>
-        </section>
-
-        <section class="card">
-          <h2 class="section-title">02. Фаза кодирования (на бумаге)</h2>
-          <ul style="margin:0.75rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.5rem;font-size:0.875rem;line-height:1.6;color:var(--text-secondary);">
-            <li><strong style="color:var(--text-primary);">Два круга по 1 слову:</strong> начиная с первого игрока по часовой стрелке, каждый пишет на своём листке 1 слово, произносит его вслух и передаёт ход. Затем проходит второй круг — у каждого оказывается по 2 слова.</li>
-            <li><strong style="color:var(--text-primary);">Для шпионов:</strong> пишите ассоциации к паролю так, чтобы напарник вас узнал, но граждане не догадались. Запрещено писать сам пароль или однокоренные слова.</li>
-            <li><strong style="color:var(--text-primary);">Для граждан:</strong> пишите любые слова или подстраивайтесь под слова предыдущих игроков, чтобы запутать шпионов. Разрешены имена собственные и слова через дефис.</li>
-          </ul>
-        </section>
-
-        <section class="card">
-          <h2 class="section-title">03. Фаза голосования</h2>
-          <p style="margin:0.5rem 0 0;font-size:0.875rem;line-height:1.6;color:var(--text-secondary);">
-            Во время голосования <strong style="color:var(--text-primary);">запрещено обсуждать догадки</strong>. Когда все готовы, на счёт «3» игроки одновременно указывают на двоих:
-          </p>
-          <ul style="margin:0.6rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.35rem;font-size:0.875rem;color:var(--text-secondary);">
-            <li><strong style="color:var(--accent-red-text);">Шпион</strong> указывает на себя и на игрока, которого считает своим напарником.</li>
-            <li><strong style="color:var(--accent-blue-text);">Гражданин</strong> указывает на двух игроков, которых считает шпионами.</li>
-          </ul>
-        </section>
-
-        <section class="card">
-          <h2 class="section-title">04. Подсчёт очков и победа</h2>
-          <div class="grid-3" style="margin-top:0.85rem;">
-            <div class="banner banner-blue">
-              <div style="font-size:0.875rem;font-weight:700;color:var(--accent-blue-text);">Шпионы раскрыты</div>
-              <p style="margin:0.35rem 0 0;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">Хотя бы один гражданин верно указал на обоих шпионов. Каждый такой гражданин получает по 2 очка (угадавший только одного — 0).</p>
-            </div>
-            <div class="banner banner-red">
-              <div style="font-size:0.875rem;font-weight:700;color:var(--accent-red-text);">Шпионы вышли на связь</div>
-              <p style="margin:0.35rem 0 0;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">Ни один гражданин не нашёл обоих шпионов, а шпионы указали друг на друга. Каждый шпион получает по 2 очка.</p>
-            </div>
-            <div class="banner banner-green">
-              <div style="font-size:0.875rem;font-weight:700;color:var(--accent-green-text);">Сбой коммуникации</div>
-              <p style="margin:0.35rem 0 0;font-size:0.75rem;line-height:1.5;color:var(--text-secondary);">Граждане не нашли обоих шпионов, но и шпионы ошиблись (хотя бы один). Все граждане получают по 1 очку.</p>
-            </div>
-          </div>
-          <p style="margin:0.9rem 0 0;font-size:0.75rem;color:var(--text-secondary);">
-            После раскрытия шпионов ведущий выставляет заработанные очки кнопками «+» и «−». Побеждает игрок, первым набравший целевое количество очков (сейчас выбрано: <strong style="color:var(--text-primary);">${targetScore} ${pluralizePoints(targetScore)}</strong>; по классическим правилам — 3 очка; возможна совместная победа).
-          </p>
-        </section>
-
-        <section class="card">
-          <h2 class="section-title">05. Особые режимы</h2>
-          <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.65rem;font-size:0.875rem;line-height:1.6;color:var(--text-secondary);">
-            <div><strong style="color:var(--text-primary);">Подсказки для 7–8 игроков:</strong> в классическом варианте все честные граждане видят имя одного и того же честного игрока (в альтернативном режиме — каждому показывается свой честный игрок без повторений). Делиться подсказкой нельзя.</div>
-            <div><strong style="color:var(--text-primary);">«Лидеры миссии»:</strong> первый игрок раунда зачитывает вслух описание своего персонажа и его особое тематическое ограничение (например, «Опасные слова»). Все слова раунда должны соответствовать теме.</div>
-            <div><strong style="color:var(--text-primary);">Вариант для 3 игроков:</strong> используются 4 блокнота (лишний блокнот Пегги лежит в центре стола). Если вы считаете, что один из шпионов «достался» неиспользуемому блокноту, при голосовании указывайте на него.</div>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2 class="section-title">06. Автономная работа и обновление</h2>
-          <p style="margin:0.5rem 0 0;font-size:0.875rem;line-height:1.6;color:var(--text-secondary);">
-            Программа изолирована под уникальным идентификатором <code class="code-chip">${APP_ID}</code> и работает полностью офлайн без влияния на другие приложения на вашем домене.
-          </p>
-          <p style="margin:0.35rem 0 0;font-size:0.75rem;line-height:1.55;color:var(--text-secondary);">
-            Нажатие кнопки ниже очистит только офлайн-кэш этой программы и загрузит свежую версию с сервера. Все сохранённые имена игроков, история, настройки и добавленные паки слов останутся нетронутыми.
-          </p>
-          <div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
-            <button type="button" data-action="reinstall-app" ${state.updatingApp ? 'disabled' : ''} class="btn btn-secondary btn-lg">
-              ${icon('refreshCw')}
-              ${state.updatingApp ? 'Обновляем программу...' : 'Переустановить / обновить программу (без потери сохранений)'}
-            </button>
-            ${renderPWAButton(false)}
-          </div>
-        </section>
-      </div>
-    </div>
-  `;
-}
-
-function renderModals() {
-  let html = '';
-
-  if (state.confirmEndOpen) {
-    html += `
-      <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="end-match-title">
-        <div class="modal-card">
-          <h2 id="end-match-title" class="section-title" style="font-size:1.5rem;">Завершить партию?</h2>
-          <p style="margin:0.5rem 0 0;font-size:0.875rem;line-height:1.5;color:var(--text-secondary);">Очки текущей партии будут сброшены, но имена игроков останутся сохранёнными.</p>
-          <div style="margin-top:1.4rem;display:flex;gap:0.75rem;">
-            <button type="button" data-action="cancel-end-match" class="btn btn-muted btn-sm" style="flex:1;min-height:44px;">Отмена</button>
-            <button type="button" data-action="confirm-end-match" class="btn btn-primary btn-sm" style="flex:1;min-height:44px;">Завершить</button>
           </div>
         </div>
       </div>
     `;
   }
 
+  // 5. Pack Words Inspector Sheet
+  if (state.inspectPackId) {
+    const pack = state.packs.find((p) => p.id === state.inspectPackId);
+    if (pack) {
+      html += `
+        <div class="modal-backdrop" data-backdrop="close-inspect-pack" role="dialog" aria-modal="true">
+          <div class="sheet-card">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div>
+                <h2 class="section-heading font-display" style="font-size:1.25rem;">${esc(getPackTitle(pack))}</h2>
+                <div class="meta-line tabular-nums">${pack.words.length} · ${esc(pack.difficulty)}</div>
+              </div>
+              <button type="button" data-action="close-inspect-pack" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+            </div>
+            <div class="sheet-body">
+              <div class="words-grid">
+                ${pack.words
+                  .map((w) => {
+                    const used = isWordUsed(w, state.usedWordKeys, c.languageMode);
+                    return `
+                      <div class="word-cell ${used ? 'is-used' : ''}">
+                        <div style="font-size:0.78rem;font-weight:700;">${esc(w.ru)}</div>
+                        <div style="font-size:0.7rem;color:var(--text-secondary);">${esc(w.en)}${used ? ` · ${esc(t.packWordsUsedTag)}` : ''}</div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  // 6. Queue Order Sheet (Encoding)
+  if (state.queueSheetOpen && state.round) {
+    const players = getActivePlayers();
+    const round = state.round;
+    const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
+
+    html += `
+      <div class="modal-backdrop" data-backdrop="close-queue-sheet" role="dialog" aria-modal="true">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2 class="section-heading font-display" style="font-size:1.25rem;">${esc(t.queueModalTitle(round.encodingCircle))}</h2>
+            <button type="button" data-action="close-queue-sheet" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            ${ordered
+              .map((player, idx) => {
+                const isDone = idx < round.encodingTurnOffset;
+                const isCurrent = idx === round.encodingTurnOffset;
+                return `
+                  <div class="settings-row" style="border-color:${isCurrent ? 'var(--accent-red)' : 'var(--border-subtle)'};">
+                    <div style="display:flex;align-items:center;gap:0.65rem;min-width:0;">
+                      <span class="slot-badge" style="width:1.85rem;height:1.85rem;background:${isDone ? 'var(--accent-green)' : isCurrent ? 'var(--accent-red)' : 'var(--surface-hover-strong)'};color:${isDone || isCurrent ? '#fff' : 'var(--text-secondary)'};">
+                        ${isDone ? icon('check', 'icon-svg-sm') : idx + 1}
+                      </span>
+                      <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        ${esc(player.name)} ${idx === 0 ? `<span style="font-size:0.74rem;color:var(--text-muted);font-weight:500;">· ${esc(t.firstTag)}</span>` : ''}
+                      </span>
+                    </div>
+                    <span style="font-size:0.74rem;font-weight:700;color:${isCurrent ? 'var(--accent-red-text)' : isDone ? 'var(--accent-green-text)' : 'var(--text-muted)'};">
+                      ${esc(isDone ? t.statusDone : isCurrent ? t.statusWriting : t.statusWaiting)}
+                    </span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 7. Confirm Early Jump to Voting
+  if (state.confirmJumpOpen && state.round) {
+    const players = getActivePlayers();
+    const round = state.round;
+    const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
+    const activePlayer = ordered[round.encodingTurnOffset] ?? ordered[0];
+    const totalTurns = ordered.length * 2;
+    const currentTurn = (round.encodingCircle - 1) * ordered.length + round.encodingTurnOffset + 1;
+    const remainingTurns = Math.max(0, totalTurns - currentTurn + 1);
+
+    html += `
+      <div class="modal-backdrop" data-backdrop="cancel-jump-voting" role="dialog" aria-modal="true">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2 class="section-heading font-display" style="font-size:1.3rem;">${esc(t.earlyVoteTitle)}</h2>
+            <button type="button" data-action="cancel-jump-voting" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            <p class="muted-copy">${esc(t.earlyVoteDesc(round.encodingCircle, activePlayer.name, remainingTurns))}</p>
+          </div>
+          <div class="sheet-footer">
+            <button type="button" data-action="cancel-jump-voting" class="btn btn-subtle btn-grow">${esc(t.stayHere)}</button>
+            <button type="button" data-action="confirm-jump-voting" class="btn btn-primary btn-grow">${esc(t.goVote)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 8. iOS / Offline Install Guide Modal
   if (state.showIOSGuide) {
     html += `
-      <div class="modal-backdrop" role="dialog" aria-modal="true">
-        <div class="modal-card">
-          <h3 class="section-title" style="font-size:1.25rem;">Установка на iPhone / iPad</h3>
-          <ol style="margin:0.75rem 0 0;padding-left:1.15rem;display:flex;flex-direction:column;gap:0.45rem;font-size:0.875rem;color:var(--text-secondary);">
-            <li>Нажмите кнопку «Поделиться» на нижней панели Safari.</li>
-            <li>Выберите пункт «На экран “Домой”».</li>
-            <li>Нажмите «Добавить» — игра будет работать полностью офлайн.</li>
-          </ol>
-          <button type="button" data-action="close-ios-guide" class="btn btn-primary btn-block" style="margin-top:1.25rem;">Понятно</button>
+      <div class="modal-backdrop" data-backdrop="close-ios-guide" role="dialog" aria-modal="true">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2 class="section-heading font-display" style="font-size:1.3rem;">${esc(t.iosGuideTitle)}</h2>
+            <button type="button" data-action="close-ios-guide" class="icon-btn icon-btn-ghost" aria-label="${esc(t.close)}">${icon('x')}</button>
+          </div>
+          <div class="sheet-body">
+            <ol style="margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.65rem;font-size:0.86rem;line-height:1.5;color:var(--text-secondary);">
+              <li>${esc(t.iosStep1)}</li>
+              <li>${esc(t.iosStep2)}</li>
+              <li>${esc(t.iosStep3)}</li>
+            </ol>
+          </div>
+          <div class="sheet-footer">
+            <button type="button" data-action="close-ios-guide" class="btn btn-primary btn-block">${esc(t.gotIt)}</button>
+          </div>
         </div>
       </div>
     `;
@@ -1419,6 +1954,9 @@ function renderModals() {
   return html;
 }
 
+/* ============================================================
+   MAIN RENDER
+   ============================================================ */
 function render() {
   stopHoldAnimation();
   timerController.destroy();
@@ -1426,64 +1964,95 @@ function render() {
   const appEl = document.getElementById('app');
   if (!appEl) return;
 
-  const inActiveGame = state.round !== null;
-  const isRulesOpen = state.currentPage === 'RULES';
-  const activeGameStage = inActiveGame && isRulesOpen ? state.resumePage : state.currentPage;
+  const t = T();
+  let stageHtml = '';
 
-  let mainContent = '';
-  if (!inActiveGame && state.currentPage === 'PLAYERS_SETUP') {
-    mainContent = renderPlayersSetupPage();
-  } else if (!inActiveGame && state.currentPage === 'PACKS_AND_RULES') {
-    mainContent = renderPacksAndRulesPage();
-  } else if (isRulesOpen) {
-    mainContent += renderRulesPage();
-  }
-
-  if (inActiveGame && state.round && !isRulesOpen) {
-    if (activeGameStage === 'PASS_REVEAL') {
-      mainContent = renderPassRevealPage();
-    } else if (activeGameStage === 'ENCODING') {
-      mainContent = renderEncodingStagePage();
-    } else if (activeGameStage === 'VOTING') {
-      mainContent = renderVotingStagePage();
-    } else if (activeGameStage === 'ROUND_RESULT') {
-      mainContent = renderRoundResultPage();
-    }
+  switch (state.currentPage) {
+    case 'HOME':
+      stageHtml = renderHomeScreen();
+      break;
+    case 'SETUP_PLAYERS':
+      stageHtml = renderSetupPlayersScreen();
+      break;
+    case 'SETUP_PACKS':
+      stageHtml = renderSetupPacksScreen();
+      break;
+    case 'SETUP_RULES':
+      stageHtml = renderSetupRulesScreen();
+      break;
+    case 'MISSION_BRIEF':
+      stageHtml = state.round ? renderMissionBriefScreen() : renderHomeScreen();
+      break;
+    case 'PASS_REVEAL':
+      stageHtml = state.round ? renderPassRevealScreen() : renderHomeScreen();
+      break;
+    case 'ENCODING':
+      stageHtml = state.round ? renderEncodingScreen() : renderHomeScreen();
+      break;
+    case 'VOTING':
+      stageHtml = state.round ? renderVotingScreen() : renderHomeScreen();
+      break;
+    case 'ROUND_REVEAL':
+      stageHtml = state.round ? renderRoundRevealScreen() : renderHomeScreen();
+      break;
+    case 'ROUND_SCORING':
+      stageHtml = state.round ? renderRoundScoringScreen() : renderHomeScreen();
+      break;
+    case 'MATCH_VICTORY':
+      stageHtml = state.round ? renderMatchVictoryScreen() : renderHomeScreen();
+      break;
+    case 'RULES':
+      stageHtml = renderRulesScreen();
+      break;
+    default:
+      stageHtml = renderHomeScreen();
   }
 
   const offlineHtml = !state.pwa.isOnline
-    ? `<div class="offline-pill">${icon('wifiOff')} Автономный режим</div>`
+    ? `<div class="offline-strip">${icon('wifiOff', 'icon-svg-sm')}<span>${esc(t.offlineBanner)}</span></div>`
+    : '';
+
+  const toastHtml = state.toastMessage
+    ? `<div data-toast-banner class="toast-banner">${esc(state.toastMessage)}</div>`
     : '';
 
   appEl.innerHTML = `
     ${renderTopBar()}
-    <main>${mainContent}</main>
     ${offlineHtml}
+    <main class="app-stage">${stageHtml}</main>
+    ${toastHtml}
     ${renderModals()}
   `;
 
-  // Mount reload-resilient timer on Encoding or Voting stages
-  if (inActiveGame && state.round && !isRulesOpen) {
+  // Mount timer if active on Encoding or Voting
+  const overlayPaused = state.settingsOpen || state.exitModalOpen || state.queueSheetOpen || state.confirmJumpOpen;
+  if (state.round && (state.currentPage === 'ENCODING' || state.currentPage === 'VOTING')) {
     const timerSlot = document.getElementById('timer-slot');
-    if (timerSlot && activeGameStage === 'ENCODING') {
+    if (timerSlot && state.currentPage === 'ENCODING') {
       timerController.mount(timerSlot, {
         initialSeconds: state.config.timerSeconds,
         resetKey: `${state.round.roundId ?? state.round.roundNumber}-${state.round.encodingCircle}-${state.round.encodingTurnOffset}`,
         autoStart: state.config.timerSeconds > 0,
-        paused: isRulesOpen,
+        paused: overlayPaused,
         soundEnabled: state.config.soundEnabled,
         vibrationEnabled: state.config.vibrationEnabled,
-        label: 'Таймер на ход',
+        uiLang: state.config.uiLang,
+        label: t.timerTurnLabel,
+        expiredText: t.timerExpired,
+        warningText: t.timerWarning,
       });
-    } else if (timerSlot && activeGameStage === 'VOTING') {
+    } else if (timerSlot && state.currentPage === 'VOTING') {
       timerController.mount(timerSlot, {
         initialSeconds: state.config.timerSeconds,
         resetKey: `vote-${state.round.roundId ?? state.round.roundNumber}`,
         autoStart: false,
-        paused: isRulesOpen,
+        paused: overlayPaused,
         soundEnabled: state.config.soundEnabled,
         vibrationEnabled: state.config.vibrationEnabled,
-        label: 'Таймер на раздумье',
+        uiLang: state.config.uiLang,
+        label: t.timerThinkLabel,
+        expiredText: t.timerExpired,
+        warningText: t.timerWarning,
       });
     }
   }
@@ -1492,6 +2061,7 @@ function render() {
 }
 
 function updatePlayerValidationInPlace() {
+  const t = T();
   const players = getActivePlayers();
   const { dupIds } = computeDuplicateSet(players);
   const hasDuplicates = dupIds.size > 0;
@@ -1512,34 +2082,25 @@ function updatePlayerValidationInPlace() {
     if (clearBtn) clearBtn.classList.toggle('hidden', p.name.trim() === '');
   });
 
-  document.querySelectorAll('[data-action="go-packs"]').forEach((btn) => {
-    btn.disabled = hasDuplicates;
-  });
-
-  const mobileLabel = document.querySelector('[data-mobile-next-label]');
-  if (mobileLabel) {
-    mobileLabel.textContent = hasDuplicates
-      ? 'Исправьте дубликаты имён'
-      : 'Далее: паки и правила';
-  }
+  const nextBtn = document.querySelector('[data-next-packs-btn]');
+  if (nextBtn) nextBtn.disabled = hasDuplicates;
+  const nextLabel = document.querySelector('[data-next-packs-label]');
+  if (nextLabel) nextLabel.textContent = hasDuplicates ? t.fixDuplicates : t.nextPacks;
 }
 
 function bindInteractions() {
   const appEl = document.getElementById('app');
   if (!appEl) return;
 
-  // Player slot inputs (update in-place without destroying focus)
+  // Player inputs (live in-place update without losing keyboard focus)
   appEl.querySelectorAll('[data-player-input]').forEach((input) => {
     input.addEventListener('focus', () => {
-      const idx = Number(input.dataset.slotIdx);
-      state.activeSlotIdx = idx;
-      const sub = document.querySelector('[data-history-sub]');
-      if (sub) sub.textContent = `Нажмите, чтобы подставить в слот №${idx + 1}`;
+      state.activeSlotIdx = Number(input.dataset.slotIdx || 0);
       updatePlayerValidationInPlace();
     });
 
     input.addEventListener('input', () => {
-      const id = input.dataset.playerId || input.dataset.playerInput;
+      const id = input.dataset.playerInput;
       const seat = state.seats.find((s) => s.id === id);
       if (seat) {
         seat.name = input.value;
@@ -1552,13 +2113,12 @@ function bindInteractions() {
   appEl.querySelectorAll('[data-slot-row]').forEach((row) => {
     row.addEventListener('click', (e) => {
       if (e.target.closest('button') || e.target.closest('input')) return;
-      const idx = Number(row.dataset.slotRow);
-      state.activeSlotIdx = idx;
-      render();
+      state.activeSlotIdx = Number(row.dataset.slotRow || 0);
+      updatePlayerValidationInPlace();
     });
   });
 
-  // File upload input
+  // Pack file upload
   const fileInput = document.getElementById('pack-file-input');
   if (fileInput) {
     fileInput.addEventListener('change', async (e) => {
@@ -1575,7 +2135,7 @@ function bindInteractions() {
           syncSelectedPacks();
         }
       } catch {
-        state.packFeedback = { ok: false, text: 'Некорректный JSON-файл. Проверьте формат.' };
+        state.packFeedback = { ok: false, text: T().invalidJson };
       } finally {
         fileInput.value = '';
         render();
@@ -1589,9 +2149,10 @@ function bindInteractions() {
     const startHold = () => {
       if (state.revealed || holdStartMs !== null) return;
       holdStartMs = performance.now();
+      holdBtn.classList.add('holding');
       const labelEl = holdBtn.querySelector('[data-hold-text]');
       const fillEl = holdBtn.querySelector('[data-hold-fill]');
-      if (labelEl) labelEl.textContent = 'Удерживайте...';
+      if (labelEl) labelEl.textContent = T().holdingLabel;
 
       const step = (now) => {
         if (holdStartMs === null) return;
@@ -1632,33 +2193,69 @@ function bindInteractions() {
   }
 }
 
-// Single delegated click handler on #app
+/* ============================================================
+   GLOBAL DELEGATED EVENTS
+   ============================================================ */
 document.getElementById('app').addEventListener('click', async (e) => {
+  // Click on modal backdrop closes sheet
+  const backdrop = e.target.closest('[data-backdrop]');
+  if (backdrop && e.target === backdrop) {
+    const closeAction = backdrop.dataset.backdrop;
+    feedbackTap(state.config.soundEnabled, state.config.vibrationEnabled);
+    if (closeAction === 'close-exit') state.exitModalOpen = false;
+    if (closeAction === 'close-delete-saved') state.deleteSavedModalOpen = false;
+    if (closeAction === 'close-settings') state.settingsOpen = false;
+    if (closeAction === 'close-history-sheet') state.historySheetOpen = false;
+    if (closeAction === 'close-inspect-pack') state.inspectPackId = null;
+    if (closeAction === 'close-queue-sheet') state.queueSheetOpen = false;
+    if (closeAction === 'cancel-jump-voting') state.confirmJumpOpen = false;
+    if (closeAction === 'close-ios-guide') state.showIOSGuide = false;
+    render();
+    return;
+  }
+
   const target = e.target.closest('button');
   if (!target || target.disabled) return;
 
-  const { action, nav, playerCount, clearPlayer, pickHistory, removeHistory, togglePack, expandPack, deletePack, hintMode, timerSec, langMode, targetScore, scorePlayer, scoreDelta } = target.dataset;
+  const {
+    action,
+    playerCount,
+    clearPlayer,
+    pickHistory,
+    removeHistory,
+    togglePack,
+    inspectPack,
+    deletePack,
+    hintMode,
+    timerSec,
+    langMode,
+    targetScore,
+    scorePlayer,
+    scoreDelta,
+    rulesTab,
+    setTheme,
+  } = target.dataset;
   const c = state.config;
 
-  if (nav) {
-    if (nav === 'PACKS_AND_RULES') {
-      const { dupIds } = computeDuplicateSet(getActivePlayers());
-      if (dupIds.size > 0) return;
-      normalizeActiveSeats();
-    }
+  if (setTheme) {
+    c.theme = setTheme === 'dark' ? 'dark' : 'light';
+    applyThemeAndLang();
+    persistConfig();
     feedbackTap(c.soundEnabled, c.vibrationEnabled);
-    if (state.round === null && nav !== 'RULES') {
-      state.resumePage = nav;
-    }
-    state.currentPage = nav;
-    persistSession();
+    render();
+    return;
+  }
+
+  if (rulesTab !== undefined) {
+    feedbackTap(c.soundEnabled, c.vibrationEnabled);
+    state.rulesTabIdx = Number(rulesTab);
     render();
     return;
   }
 
   if (playerCount) {
     feedbackTap(c.soundEnabled, c.vibrationEnabled);
-    state.config.playerCount = Math.min(8, Math.max(3, Number(playerCount)));
+    c.playerCount = Math.min(8, Math.max(3, Number(playerCount)));
     persistConfig();
     render();
     return;
@@ -1714,9 +2311,9 @@ document.getElementById('app').addEventListener('click', async (e) => {
     return;
   }
 
-  if (expandPack) {
+  if (inspectPack) {
     feedbackTap(c.soundEnabled, c.vibrationEnabled);
-    state.expandedPackId = state.expandedPackId === expandPack ? null : expandPack;
+    state.inspectPackId = inspectPack;
     render();
     return;
   }
@@ -1778,83 +2375,131 @@ document.getElementById('app').addEventListener('click', async (e) => {
   }
 
   switch (action) {
-    case 'brand-home':
+    // Header actions (strictly 3)
+    case 'logo-tap':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      if (state.round === null) {
-        state.currentPage = 'PLAYERS_SETUP';
-        state.resumePage = 'PLAYERS_SETUP';
+      if (state.currentPage !== 'HOME') {
+        timerController.freezeForOverlay();
+        state.exitModalOpen = true;
         render();
       }
       break;
 
-    case 'toggle-theme':
-      c.theme = c.theme === 'dark' ? 'light' : 'dark';
-      applyTheme();
+    case 'toggle-ui-lang':
+      c.uiLang = c.uiLang === 'ru' ? 'en' : 'ru';
+      applyThemeAndLang();
       persistConfig();
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       render();
       break;
 
-    case 'toggle-sound':
-      c.soundEnabled = !c.soundEnabled;
-      persistConfig();
+    case 'open-settings':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      timerController.freezeForOverlay();
+      state.settingsOpen = true;
       render();
       break;
 
-    case 'toggle-vibration':
-      c.vibrationEnabled = !c.vibrationEnabled;
-      persistConfig();
+    case 'close-settings':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.settingsOpen = false;
       render();
       break;
 
-    case 'toggle-rules':
+    // Exit modal actions
+    case 'close-exit':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      if (state.currentPage === 'RULES') {
-        state.currentPage = state.round !== null ? state.resumePage : state.resumePage || 'PLAYERS_SETUP';
-      } else {
-        timerController.freezeForOverlay();
+      state.exitModalOpen = false;
+      render();
+      break;
+
+    case 'exit-save-home':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      timerController.freezeForOverlay();
+      state.exitModalOpen = false;
+      state.revealed = false;
+      clearVotingTimeouts();
+      if (GAME_PAGES.has(state.currentPage)) {
         state.resumePage = state.currentPage;
-        state.revealed = false;
-        state.currentPage = 'RULES';
       }
-      persistSession();
-      render();
+      navigateTo('HOME', 'back');
       break;
 
-    case 'close-rules':
-    case 'resume-game':
+    case 'exit-delete-home':
+    case 'confirm-delete-saved':
+    case 'victory-home':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      state.currentPage = state.round !== null ? state.resumePage : state.resumePage || 'PLAYERS_SETUP';
-      persistSession();
-      render();
-      break;
-
-    case 'open-end-match':
-      feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      state.confirmEndOpen = true;
-      render();
-      break;
-
-    case 'cancel-end-match':
-      feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      state.confirmEndOpen = false;
-      render();
-      break;
-
-    case 'confirm-end-match':
-    case 'new-setup':
-      feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      state.confirmEndOpen = false;
+      state.exitModalOpen = false;
+      state.deleteSavedModalOpen = false;
       state.round = null;
       state.revealed = false;
       clearVotingTimeouts();
       state.seats = state.seats.map((s) => ({ ...s, score: 0 }));
       persistSeats();
-      state.currentPage = 'PLAYERS_SETUP';
-      state.resumePage = 'PLAYERS_SETUP';
-      persistSession();
+      state.resumePage = 'HOME';
+      navigateTo('HOME', 'back');
+      break;
+
+    case 'go-home-direct':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.exitModalOpen = false;
+      navigateTo('HOME', 'back');
+      break;
+
+    // Home actions
+    case 'continue-saved-game':
+      if (!state.round) return;
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      navigateTo(GAME_PAGES.has(state.resumePage) ? state.resumePage : 'PASS_REVEAL', 'forward');
+      break;
+
+    case 'open-delete-saved':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.deleteSavedModalOpen = true;
+      render();
+      break;
+
+    case 'close-delete-saved':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.deleteSavedModalOpen = false;
+      render();
+      break;
+
+    case 'start-new-setup':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      navigateTo('SETUP_PLAYERS', 'forward');
+      break;
+
+    case 'open-rules':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.rulesReturnPage = state.currentPage;
+      navigateTo('RULES', 'forward');
+      break;
+
+    case 'open-rules-from-settings':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.settingsOpen = false;
+      if (state.currentPage !== 'RULES') {
+        state.rulesReturnPage = state.currentPage;
+      }
+      navigateTo('RULES', 'forward');
+      break;
+
+    case 'close-rules':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      navigateTo(state.rulesReturnPage || 'HOME', 'back');
+      break;
+
+    // Setup step navigation
+    case 'open-history-sheet':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.historySheetOpen = true;
+      render();
+      break;
+
+    case 'close-history-sheet':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.historySheetOpen = false;
       render();
       break;
 
@@ -1868,18 +2513,33 @@ document.getElementById('app').addEventListener('click', async (e) => {
       render();
       break;
 
-    case 'go-packs':
+    case 'go-setup-packs': {
+      const { dupIds } = computeDuplicateSet(getActivePlayers());
+      if (dupIds.size > 0) return;
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       normalizeActiveSeats();
-      state.currentPage = 'PACKS_AND_RULES';
-      state.resumePage = 'PACKS_AND_RULES';
-      render();
+      navigateTo('SETUP_PACKS', 'forward');
       break;
+    }
 
     case 'back-to-players':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      state.currentPage = 'PLAYERS_SETUP';
-      state.resumePage = 'PLAYERS_SETUP';
+      navigateTo('SETUP_PLAYERS', 'back');
+      break;
+
+    case 'go-setup-rules':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      navigateTo('SETUP_RULES', 'forward');
+      break;
+
+    case 'back-to-packs':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      navigateTo('SETUP_PACKS', 'back');
+      break;
+
+    case 'close-inspect-pack':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.inspectPackId = null;
       render();
       break;
 
@@ -1920,10 +2580,10 @@ document.getElementById('app').addEventListener('click', async (e) => {
         id: 'custom-pack-example',
         title: 'Мой набор слов',
         titleEn: 'My Custom Deck',
-        description: 'Описание тематики набора, которое подхватит приложение.',
+        description: 'Описание тематики набора.',
         descriptionEn: 'Short pack description.',
-        author: 'Ваше имя',
-        difficulty: 'Средний',
+        author: 'Player',
+        difficulty: 'Стандарт',
         words: [
           { ru: 'компас', en: 'compass' },
           { ru: 'театр', en: 'theater' },
@@ -1942,21 +2602,27 @@ document.getElementById('app').addEventListener('click', async (e) => {
       break;
     }
 
+    // Start new match (preserves persistent usedWordKeys deck!)
     case 'start-game': {
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       normalizeActiveSeats();
       state.seats = state.seats.map((s) => ({ ...s, score: 0 }));
       persistSeats();
-      const cleanPlayers = getActivePlayers();
       startRound({
         roundNumber: 1,
         firstPlayerIndex: 0,
-        currentPlayers: cleanPlayers,
-        currentUsedWordKeys: new Set(),
-        lastPassword: null,
+        currentPlayers: getActivePlayers(),
+        lastPassword: state.round?.password ?? null,
       });
       break;
     }
+
+    case 'ack-mission':
+      if (!state.round) return;
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.round.missionAcknowledged = true;
+      navigateTo('PASS_REVEAL', 'forward');
+      break;
 
     case 'hide-and-pass': {
       if (!state.round) return;
@@ -1965,16 +2631,29 @@ document.getElementById('app').addEventListener('click', async (e) => {
       const players = getActivePlayers();
       if (state.round.revealIndex < players.length - 1) {
         state.round.revealIndex += 1;
+        state.navDirection = 'forward';
+        persistSession();
+        render();
       } else {
         state.round.encodingCircle = 1;
         state.round.encodingTurnOffset = 0;
-        state.currentPage = 'ENCODING';
-        state.resumePage = 'ENCODING';
+        navigateTo('ENCODING', 'forward');
       }
-      persistSession();
-      render();
       break;
     }
+
+    case 'open-queue-sheet':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      timerController.freezeForOverlay();
+      state.queueSheetOpen = true;
+      render();
+      break;
+
+    case 'close-queue-sheet':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.queueSheetOpen = false;
+      render();
+      break;
 
     case 'next-encoding-turn': {
       if (!state.round) return;
@@ -1982,15 +2661,18 @@ document.getElementById('app').addEventListener('click', async (e) => {
       const players = getActivePlayers();
       if (state.round.encodingTurnOffset < players.length - 1) {
         state.round.encodingTurnOffset += 1;
+        state.navDirection = 'fade';
+        persistSession();
+        render();
       } else if (state.round.encodingCircle === 1) {
         state.round.encodingCircle = 2;
         state.round.encodingTurnOffset = 0;
+        state.navDirection = 'forward';
+        persistSession();
+        render();
       } else {
-        state.currentPage = 'VOTING';
-        state.resumePage = 'VOTING';
+        navigateTo('VOTING', 'forward');
       }
-      persistSession();
-      render();
       break;
     }
 
@@ -2004,6 +2686,7 @@ document.getElementById('app').addEventListener('click', async (e) => {
         state.round.encodingCircle = 1;
         state.round.encodingTurnOffset = Math.max(0, players.length - 1);
       }
+      state.navDirection = 'back';
       persistSession();
       render();
       break;
@@ -2016,11 +2699,9 @@ document.getElementById('app').addEventListener('click', async (e) => {
       const isFinalTurn =
         state.round.encodingCircle === 2 && state.round.encodingTurnOffset >= players.length - 1;
       if (isFinalTurn) {
-        state.currentPage = 'VOTING';
-        state.resumePage = 'VOTING';
-        persistSession();
-        render();
+        navigateTo('VOTING', 'forward');
       } else {
+        timerController.freezeForOverlay();
         state.confirmJumpOpen = true;
         render();
       }
@@ -2036,61 +2717,103 @@ document.getElementById('app').addEventListener('click', async (e) => {
     case 'confirm-jump-voting':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       state.confirmJumpOpen = false;
-      state.currentPage = 'VOTING';
-      state.resumePage = 'VOTING';
-      persistSession();
-      render();
+      navigateTo('VOTING', 'forward');
       break;
 
     case 'back-to-encoding':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       clearVotingTimeouts();
-      state.currentPage = 'ENCODING';
-      state.resumePage = 'ENCODING';
-      persistSession();
-      render();
+      navigateTo('ENCODING', 'back');
       break;
 
     case 'start-123': {
       if (state.votingCounting) return;
       clearVotingTimeouts();
       state.votingCounting = true;
-      state.votingCountdownLabel = '1...';
+      const updateLabel = (txt, isFinal) => {
+        state.votingCountdownLabel = txt;
+        const lbl = document.querySelector('[data-countdown-label]');
+        if (lbl) {
+          lbl.textContent = txt;
+          lbl.classList.remove('pop', 'go');
+          void lbl.offsetWidth;
+          lbl.classList.add('pop');
+          if (isFinal) lbl.classList.add('go');
+        }
+      };
+
+      updateLabel('1...', false);
       feedbackCountdownStep(false, c.soundEnabled, c.vibrationEnabled);
-      const lbl = document.querySelector('[data-countdown-label]');
-      if (lbl) lbl.textContent = '1...';
       target.disabled = true;
 
       const t1 = window.setTimeout(() => {
-        state.votingCountdownLabel = '2...';
+        updateLabel('2...', false);
         feedbackCountdownStep(false, c.soundEnabled, c.vibrationEnabled);
-        const l = document.querySelector('[data-countdown-label]');
-        if (l) l.textContent = '2...';
-      }, 850);
+      }, 820);
 
       const t2 = window.setTimeout(() => {
-        state.votingCountdownLabel = '3 — Укажите на двоих!';
+        updateLabel(T().countdownGo, true);
         state.votingCounting = false;
         feedbackCountdownStep(true, c.soundEnabled, c.vibrationEnabled);
-        const l = document.querySelector('[data-countdown-label]');
-        if (l) l.textContent = '3 — Укажите на двоих!';
         target.disabled = false;
-      }, 1700);
+      }, 1640);
 
       votingTimeouts = [t1, t2];
       break;
     }
 
-    case 'reveal-result':
+    case 'reveal-spies':
       clearVotingTimeouts();
+      feedbackReveal(c.soundEnabled, c.vibrationEnabled);
+      navigateTo('ROUND_REVEAL', 'forward');
+      break;
+
+    case 'go-to-scoring':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
-      state.currentPage = 'ROUND_RESULT';
-      state.resumePage = 'ROUND_RESULT';
+      navigateTo('ROUND_SCORING', 'forward');
+      break;
+
+    case 'back-to-reveal-summary':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      navigateTo('ROUND_REVEAL', 'back');
+      break;
+
+    case 'preset-spies-2': {
+      if (!state.round) return;
+      feedbackScoreStep(true, c.soundEnabled, c.vibrationEnabled);
+      const spySet = new Set(state.round.spyPlayerIds);
+      for (const p of getActivePlayers()) {
+        state.round.roundPoints[p.id] = spySet.has(p.id) ? 2 : 0;
+      }
       persistSession();
       render();
       break;
+    }
 
-    case 'commit-next-round': {
+    case 'preset-citizens-1': {
+      if (!state.round) return;
+      feedbackScoreStep(true, c.soundEnabled, c.vibrationEnabled);
+      const spySet = new Set(state.round.spyPlayerIds);
+      for (const p of getActivePlayers()) {
+        state.round.roundPoints[p.id] = spySet.has(p.id) ? 0 : 1;
+      }
+      persistSession();
+      render();
+      break;
+    }
+
+    case 'preset-reset-scores': {
+      if (!state.round) return;
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      for (const p of getActivePlayers()) {
+        state.round.roundPoints[p.id] = 0;
+      }
+      persistSession();
+      render();
+      break;
+    }
+
+    case 'commit-round-scores': {
       if (!state.round) return;
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       state.seats = state.seats.map((s) => ({
@@ -2099,13 +2822,19 @@ document.getElementById('app').addEventListener('click', async (e) => {
       }));
       persistSeats();
       const updatedPlayers = getActivePlayers();
-      startRound({
-        roundNumber: state.round.roundNumber + 1,
-        firstPlayerIndex: (state.round.firstPlayerIndex + 1) % updatedPlayers.length,
-        currentPlayers: updatedPlayers,
-        currentUsedWordKeys: state.usedWordKeys,
-        lastPassword: state.round.password,
-      });
+      const hasWinner = updatedPlayers.some((p) => p.score >= c.targetScore);
+
+      if (hasWinner) {
+        feedbackVictory(c.soundEnabled, c.vibrationEnabled);
+        navigateTo('MATCH_VICTORY', 'forward');
+      } else {
+        startRound({
+          roundNumber: state.round.roundNumber + 1,
+          firstPlayerIndex: (state.round.firstPlayerIndex + 1) % updatedPlayers.length,
+          currentPlayers: updatedPlayers,
+          lastPassword: state.round.password,
+        });
+      }
       break;
     }
 
@@ -2113,16 +2842,24 @@ document.getElementById('app').addEventListener('click', async (e) => {
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       state.seats = state.seats.map((s) => ({ ...s, score: 0 }));
       persistSeats();
-      const resetPlayers = getActivePlayers();
       startRound({
         roundNumber: 1,
         firstPlayerIndex: 0,
-        currentPlayers: resetPlayers,
-        currentUsedWordKeys: new Set(),
+        currentPlayers: getActivePlayers(),
         lastPassword: state.round?.password ?? null,
       });
       break;
     }
+
+    // Settings actions
+    case 'reset-used-words':
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.usedWordKeys = new Set();
+      persistUsedWords();
+      persistSession();
+      showToast(T().deckResetDone);
+      render();
+      break;
 
     case 'pwa-install':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
@@ -2131,6 +2868,7 @@ document.getElementById('app').addEventListener('click', async (e) => {
 
     case 'pwa-ios-guide':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      state.settingsOpen = false;
       state.showIOSGuide = true;
       render();
       break;
@@ -2146,28 +2884,74 @@ document.getElementById('app').addEventListener('click', async (e) => {
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       state.updatingApp = true;
       render();
-      await reinstallAppKeepingSaves();
+      await reinstallAppKeepingSaves(() => {
+        state.bypassUnloadGuard = true;
+        timerController.freezeForOverlay();
+        persistConfig();
+        persistSeats();
+        persistHistory();
+        persistUsedWords();
+        persistSession();
+      });
       break;
   }
 });
 
-// Delegated change handler for rule checkboxes
-document.getElementById('app').addEventListener('change', (e) => {
-  const input = e.target.closest('[data-rule-toggle]');
-  if (!input) return;
-  const key = input.dataset.ruleToggle;
-  feedbackTap(state.config.soundEnabled, state.config.vibrationEnabled);
-  state.config[key] = Boolean(input.checked);
-  persistConfig();
-  render();
+// Delegated toggle switches
+document.getElementById('app').addEventListener('change', async (e) => {
+  const ruleInput = e.target.closest('[data-rule-toggle]');
+  if (ruleInput) {
+    const key = ruleInput.dataset.ruleToggle;
+    feedbackTap(state.config.soundEnabled, state.config.vibrationEnabled);
+    state.config[key] = Boolean(ruleInput.checked);
+    persistConfig();
+    render();
+    return;
+  }
+
+  const settingInput = e.target.closest('[data-setting-toggle]');
+  if (settingInput) {
+    const key = settingInput.dataset.settingToggle;
+    const checked = Boolean(settingInput.checked);
+    state.config[key] = checked;
+    persistConfig();
+    feedbackTap(state.config.soundEnabled, state.config.vibrationEnabled);
+    if (key === 'keepScreenAwake') {
+      await setWakeLockEnabled(checked);
+    }
+    render();
+  }
+});
+
+// Accidental Reload Protection + Auto-Flush on pagehide
+window.addEventListener('beforeunload', (e) => {
+  timerController.freezeForOverlay();
+  persistSession();
+  if (state.bypassUnloadGuard) return;
+  if (state.config.reloadGuard && state.round && GAME_PAGES.has(state.currentPage)) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  timerController.freezeForOverlay();
+  persistSession();
 });
 
 async function bootstrap() {
-  applyTheme();
+  applyThemeAndLang();
   initPWA();
+  initWakeLock(state.config.keepScreenAwake);
+
   subscribePWA((pwa) => {
     state.pwa = pwa;
     render();
+  });
+
+  subscribeWakeLock((wl) => {
+    state.wakeLock = wl;
+    if (state.settingsOpen) render();
   });
 
   render();

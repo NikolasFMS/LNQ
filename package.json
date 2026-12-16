@@ -7,7 +7,7 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node --check server.js",
-    "lint": "node --check server.js && node --check js/app.js && node --check js/characters.js && node --check js/gameLogic.js && node --check js/icons.js && node --check js/pwa.js && node --check js/sound.js && node --check js/storage.js && node --check js/timer.js && node --check js/wordPacks.js && node --check sw.js"
+    "lint": "node --check server.js && node --check js/app.js && node --check js/characters.js && node --check js/gameLogic.js && node --check js/i18n.js && node --check js/icons.js && node --check js/pwa.js && node --check js/sound.js && node --check js/storage.js && node --check js/timer.js && node --check js/wakeLock.js && node --check js/wordPacks.js && node --check sw.js"
   },
   "dependencies": {
     "express": "^4.21.2"
