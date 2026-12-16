@@ -87,9 +87,11 @@ function esc(value) {
 function loadInitialSession() {
   const saved = readStorageJson(STORAGE_KEYS.ACTIVE_SESSION);
   if (!saved || !saved.round) return null;
-  // Migrate legacy ROUND_RESULT page name if present
+  // Migrate legacy page names if present
   if (saved.currentPage === 'ROUND_RESULT') saved.currentPage = 'ROUND_SCORING';
   if (saved.resumePage === 'ROUND_RESULT') saved.resumePage = 'ROUND_SCORING';
+  if (saved.currentPage === 'VOTING_COUNTDOWN') saved.currentPage = 'VOTING';
+  if (saved.resumePage === 'VOTING_COUNTDOWN') saved.resumePage = 'VOTING';
   return saved;
 }
 
@@ -118,7 +120,9 @@ const state = {
 
   config: (() => {
     const saved = readStorageJson(STORAGE_KEYS.CONFIG, 'linq-config-v1');
-    return saved && typeof saved === 'object' ? { ...DEFAULT_CONFIG, ...saved } : { ...DEFAULT_CONFIG };
+    const merged = saved && typeof saved === 'object' ? { ...DEFAULT_CONFIG, ...saved } : { ...DEFAULT_CONFIG };
+    merged.playerCount = Math.min(8, Math.max(3, Number(merged.playerCount) || DEFAULT_CONFIG.playerCount));
+    return merged;
   })(),
 
   seats: (() => {
@@ -181,6 +185,7 @@ const state = {
 
   votingCountdownLabel: null,
   votingCounting: false,
+  votingCountdownDone: false,
   victoryAwardedRound: null,
 
   pwa: getPWAState(),
@@ -192,6 +197,8 @@ let votingTimeouts = [];
 let holdRafId = null;
 let holdStartMs = null;
 let toastTimerId = null;
+let lastRenderedPage = null;
+let lastRenderedModalKey = null;
 
 function T() {
   return getT(state.config.uiLang);
@@ -214,6 +221,7 @@ function clearVotingTimeouts() {
   votingTimeouts = [];
   state.votingCounting = false;
   state.votingCountdownLabel = null;
+  state.votingCountdownDone = false;
 }
 
 function stopHoldAnimation() {
@@ -231,7 +239,7 @@ function stopHoldAnimation() {
 }
 
 function getActivePlayers() {
-  const count = Math.min(8, Math.max(3, state.config.playerCount));
+  const count = Math.min(8, Math.max(3, Number(state.config.playerCount) || 5));
   return state.seats.slice(0, count);
 }
 
@@ -263,7 +271,7 @@ function applyThemeAndLang() {
   document.title = state.config.uiLang === 'en' ? 'LINQ: Find the Spy' : 'LINQ: Найди шпиона';
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0B0F17' : '#F4F5F7');
+  if (metaTheme) metaTheme.setAttribute('content', isDark ? '#090C14' : '#F4F5F7');
   const metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (metaApple) metaApple.setAttribute('content', isDark ? 'black-translucent' : 'default');
 }
@@ -650,7 +658,7 @@ function renderSetupPlayersScreen() {
           ${[3, 4, 5, 6, 7, 8]
             .map(
               (count) => `
-            <button type="button" data-player-count="${count}" class="seg-btn font-mono ${state.config.playerCount === count ? 'active-red' : ''}">
+            <button type="button" data-player-count="${count}" class="seg-btn font-mono ${Number(state.config.playerCount) === count ? 'active-red' : ''}">
               ${count}
             </button>`
             )
@@ -659,7 +667,7 @@ function renderSetupPlayersScreen() {
       </div>
 
       ${
-        state.config.playerCount === 3
+        Number(state.config.playerCount) === 3
           ? `<div class="notice-box notice-amber" style="flex-shrink:0;margin-bottom:0.5rem;">${icon('info', 'icon-svg-sm')}<span>${esc(t.threePlayersNote)}</span></div>`
           : ''
       }
@@ -676,6 +684,7 @@ function renderSetupPlayersScreen() {
               const char = getCharacterLocalized(CHARACTERS[idx] ?? CHARACTERS[0]);
               const isActive = idx === safeIdx;
               const isDup = dupIds.has(player.id);
+              const canRemove = players.length > 3;
               return `
                 <div data-slot-row="${idx}" data-player-id="${esc(player.id)}" class="slot-row ${isDup ? 'duplicate-slot' : isActive ? 'active-slot' : ''}">
                   <span class="slot-badge" style="background-color:${char.accentColor};">${idx + 1}</span>
@@ -688,27 +697,46 @@ function renderSetupPlayersScreen() {
                       type="text"
                       maxlength="24"
                       value="${esc(player.name)}"
-                      placeholder="${esc(char.name)}"
+                      placeholder="${esc(t.playerPlaceholder(char.name))}"
                       class="slot-input"
                     />
                     <span data-dup-hint="${esc(player.id)}" class="slot-dup-text ${isDup ? '' : 'hidden'}">${esc(t.dupHint)}</span>
+                    <button
+                      type="button"
+                      data-clear-player="${esc(player.id)}"
+                      data-slot-idx="${idx}"
+                      aria-label="${esc(t.clearNameAria)}"
+                      title="${esc(t.clearNameAria)}"
+                      class="icon-btn icon-btn-ghost slot-action-btn ${player.name.trim() === '' ? 'hidden' : ''}"
+                    >
+                      ${icon('x', 'icon-svg-sm')}
+                    </button>
                   </div>
-                  <span class="slot-char-name">${esc(char.name)}</span>
                   <button
                     type="button"
-                    data-clear-player="${esc(player.id)}"
-                    data-slot-idx="${idx}"
-                    aria-label="Clear"
-                    class="icon-btn icon-btn-ghost ${player.name.trim() === '' ? 'hidden' : ''}"
-                    style="min-width:36px;min-height:36px;"
+                    data-remove-player="${idx}"
+                    ${canRemove ? '' : 'disabled'}
+                    aria-label="${esc(t.removePlayerAria)}"
+                    title="${esc(t.removePlayerAria)}"
+                    class="icon-btn icon-btn-ghost slot-remove-btn"
                   >
-                    ${icon('x', 'icon-svg-sm')}
+                    ${icon('trash2', 'icon-svg-sm')}
                   </button>
                 </div>
               `;
             })
             .join('')}
         </div>
+        ${
+          players.length < 8
+            ? `
+              <button type="button" data-action="add-player" class="btn btn-subtle btn-sm btn-block" style="margin-top:0.55rem;border-style:dashed;">
+                ${icon('plus', 'icon-svg-sm')}
+                <span>${esc(t.addPlayerBtn)}</span>
+              </button>
+            `
+            : ''
+        }
       </div>
     </div>
 
@@ -1261,28 +1289,52 @@ function renderEncodingScreen() {
 }
 
 /* ============================================================
-   SCREEN 6: VOTING STAGE (100% 1 Screen — Rules + Timer + 1-2-3)
+   SCREEN 6: VOTING (Rules + Timer + 1-2-3 Countdown -> Reveal Spies CTA)
    ============================================================ */
-function renderVotingScreen() {
+function renderVotingPrimaryCtaHtml() {
+  const t = T();
+  if (state.votingCountdownDone && !state.votingCounting) {
+    return `
+      <button type="button" data-action="reveal-spies" class="btn btn-primary btn-lg btn-grow anim-reveal-btn">
+        ${icon('eye')}
+        <span>${esc(t.revealSpiesBtn)}</span>
+      </button>
+    `;
+  }
+  return `
+    <button
+      type="button"
+      data-action="start-123"
+      ${state.votingCounting ? 'disabled' : ''}
+      class="btn btn-blue btn-lg btn-grow"
+    >
+      ${icon('volume2')}
+      <span>${esc(state.votingCounting ? t.countdownRunning : t.countdownBtn)}</span>
+    </button>
+  `;
+}
+
+function renderVotingScreen(animClass) {
   const t = T();
   const round = state.round;
   const playerCount = getActivePlayers().length;
   const labelText = state.votingCountdownLabel ?? t.countdownReady;
-  const isGo = state.votingCountdownLabel === t.countdownGo;
+  const isGo = state.votingCountdownDone && !state.votingCounting;
+  const isNum = state.votingCountdownLabel === '1' || state.votingCountdownLabel === '2';
 
   return `
-    <div class="screen-frame screen-narrow anim-${state.navDirection}">
-      <div class="screen-head" style="margin-bottom:0.55rem;">
+    <div class="screen-frame screen-narrow ${animClass}">
+      <div class="screen-head" style="margin-bottom:0.5rem;">
         <div>
           <div class="meta-line tabular-nums">${esc(t.votingEyebrow(round.roundNumber))}</div>
           <h1 class="screen-title">${esc(t.votingTitle)}</h1>
         </div>
       </div>
 
-      <div class="screen-center" style="justify-content:flex-start;padding-top:0.15rem;">
-        <section class="card card-accent-red card-compact">
-          <div style="font-size:0.85rem;font-weight:800;color:var(--accent-red-text);">${esc(t.noDiscussBanner)}</div>
-          <ul style="margin:0.45rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.3rem;font-size:0.78rem;line-height:1.45;color:var(--text-secondary);">
+      <div class="voting-stack">
+        <section class="card card-accent-red voting-rules-card">
+          <div style="font-size:0.86rem;font-weight:800;color:var(--accent-red-text);">${esc(t.noDiscussBanner)}</div>
+          <ul style="margin:0.45rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0.3rem;font-size:0.8rem;line-height:1.4;color:var(--text-secondary);">
             <li>• ${esc(t.voteSpyRule)}</li>
             <li>• ${esc(t.voteCitizenRule)}</li>
             ${playerCount === 3 ? `<li style="color:var(--accent-amber-strong);">• ${esc(t.votePeggyRule)}</li>` : ''}
@@ -1292,18 +1344,24 @@ function renderVotingScreen() {
         <div id="timer-slot"></div>
 
         <section class="card countdown-stage">
-          <div data-countdown-label class="countdown-display ${isGo ? 'go pop' : ''}">
-            ${esc(labelText)}
+          <div data-countdown-orb class="countdown-orb ${isGo ? 'is-go' : state.votingCounting ? 'is-counting' : ''}">
+            <div data-countdown-label class="countdown-display ${isNum ? 'is-big-num pop' : isGo ? 'go pop' : ''}">
+              ${esc(labelText)}
+            </div>
           </div>
-          <button
-            type="button"
-            data-action="start-123"
-            ${state.votingCounting ? 'disabled' : ''}
-            class="btn btn-dark btn-lg btn-block"
-          >
-            ${icon('volume2')}
-            <span>${esc(t.countdownBtn)}</span>
-          </button>
+
+          <div data-countdown-repeat-slot class="countdown-repeat-slot">
+            ${
+              isGo
+                ? `
+                  <button type="button" data-action="start-123" class="btn btn-subtle btn-xs anim-reveal-btn">
+                    ${icon('rotateCcw', 'icon-svg-sm')}
+                    <span>${esc(t.countdownRepeatBtn)}</span>
+                  </button>
+                `
+                : ''
+            }
+          </div>
         </section>
       </div>
     </div>
@@ -1313,10 +1371,9 @@ function renderVotingScreen() {
         <button type="button" data-action="back-to-encoding" class="icon-btn" style="min-width:52px;min-height:52px;border-radius:0.85rem;" aria-label="Back">
           ${icon('undo2')}
         </button>
-        <button type="button" data-action="reveal-spies" class="btn btn-primary btn-lg btn-grow">
-          ${icon('eye')}
-          <span>${esc(t.revealSpiesBtn)}</span>
-        </button>
+        <div data-voting-cta-slot style="display:flex;flex:1;min-width:0;">
+          ${renderVotingPrimaryCtaHtml()}
+        </div>
       </div>
     </div>
   `;
@@ -1592,16 +1649,29 @@ function renderRulesScreen() {
 /* ============================================================
    MODALS & BOTTOM SHEETS
    ============================================================ */
-function renderModals() {
+function getActiveModalKey() {
+  if (state.showIOSGuide) return 'ios-guide';
+  if (state.confirmJumpOpen) return 'confirm-jump';
+  if (state.queueSheetOpen) return 'queue';
+  if (state.inspectPackId) return `pack-${state.inspectPackId}`;
+  if (state.historySheetOpen) return 'history';
+  if (state.settingsOpen) return 'settings';
+  if (state.deleteSavedModalOpen) return 'delete-saved';
+  if (state.exitModalOpen) return 'exit';
+  return null;
+}
+
+function renderModals(isEnteringModal) {
   const t = T();
   const c = state.config;
+  const enterCls = isEnteringModal ? 'is-entering' : '';
   let html = '';
 
   // 1. Logo Exit Modal
   if (state.exitModalOpen) {
     const inGame = GAME_PAGES.has(state.currentPage) && state.round !== null;
     html += `
-      <div class="modal-backdrop" data-backdrop="close-exit" role="dialog" aria-modal="true" aria-labelledby="exit-title">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="close-exit" role="dialog" aria-modal="true" aria-labelledby="exit-title">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1641,7 +1711,7 @@ function renderModals() {
   // 2. Delete Saved Game Confirm Modal (from Home)
   if (state.deleteSavedModalOpen) {
     html += `
-      <div class="modal-backdrop" data-backdrop="close-delete-saved" role="dialog" aria-modal="true" aria-labelledby="del-saved-title">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="close-delete-saved" role="dialog" aria-modal="true" aria-labelledby="del-saved-title">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1667,7 +1737,7 @@ function renderModals() {
     const wl = state.wakeLock;
 
     html += `
-      <div class="modal-backdrop" data-backdrop="close-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="close-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1777,7 +1847,7 @@ function renderModals() {
     const currentNamesLower = new Set(effective);
 
     html += `
-      <div class="modal-backdrop" data-backdrop="close-history-sheet" role="dialog" aria-modal="true">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="close-history-sheet" role="dialog" aria-modal="true">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1823,7 +1893,7 @@ function renderModals() {
     const pack = state.packs.find((p) => p.id === state.inspectPackId);
     if (pack) {
       html += `
-        <div class="modal-backdrop" data-backdrop="close-inspect-pack" role="dialog" aria-modal="true">
+        <div class="modal-backdrop ${enterCls}" data-backdrop="close-inspect-pack" role="dialog" aria-modal="true">
           <div class="sheet-card">
             <div class="sheet-handle"></div>
             <div class="sheet-head">
@@ -1861,7 +1931,7 @@ function renderModals() {
     const ordered = players.map((_, off) => players[(round.firstPlayerIndex + off) % players.length]);
 
     html += `
-      <div class="modal-backdrop" data-backdrop="close-queue-sheet" role="dialog" aria-modal="true">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="close-queue-sheet" role="dialog" aria-modal="true">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1907,7 +1977,7 @@ function renderModals() {
     const remainingTurns = Math.max(0, totalTurns - currentTurn + 1);
 
     html += `
-      <div class="modal-backdrop" data-backdrop="cancel-jump-voting" role="dialog" aria-modal="true">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="cancel-jump-voting" role="dialog" aria-modal="true">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1929,7 +1999,7 @@ function renderModals() {
   // 8. iOS / Offline Install Guide Modal
   if (state.showIOSGuide) {
     html += `
-      <div class="modal-backdrop" data-backdrop="close-ios-guide" role="dialog" aria-modal="true">
+      <div class="modal-backdrop ${enterCls}" data-backdrop="close-ios-guide" role="dialog" aria-modal="true">
         <div class="sheet-card">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
@@ -1955,7 +2025,7 @@ function renderModals() {
 }
 
 /* ============================================================
-   MAIN RENDER
+   MAIN RENDER (Preserves sheet/list scroll & avoids replay jitter)
    ============================================================ */
 function render() {
   stopHoldAnimation();
@@ -1963,6 +2033,20 @@ function render() {
 
   const appEl = document.getElementById('app');
   if (!appEl) return;
+
+  const modalKey = getActiveModalKey();
+  const isEnteringModal = modalKey !== null && modalKey !== lastRenderedModalKey;
+  const isSameModalOpen = modalKey !== null && modalKey === lastRenderedModalKey;
+  const pageChanged = state.currentPage !== lastRenderedPage;
+  const screenAnimClass = pageChanged ? `anim-${state.navDirection}` : '';
+
+  // Save scroll positions so interacting inside a sheet/list never jumps to top
+  const prevSheetScrollTop = isSameModalOpen
+    ? appEl.querySelector('.sheet-body')?.scrollTop ?? 0
+    : 0;
+  const prevStageScrollTop = !pageChanged
+    ? appEl.querySelector('.screen-scroll')?.scrollTop ?? 0
+    : 0;
 
   const t = T();
   let stageHtml = '';
@@ -1990,7 +2074,7 @@ function render() {
       stageHtml = state.round ? renderEncodingScreen() : renderHomeScreen();
       break;
     case 'VOTING':
-      stageHtml = state.round ? renderVotingScreen() : renderHomeScreen();
+      stageHtml = state.round ? renderVotingScreen(screenAnimClass) : renderHomeScreen();
       break;
     case 'ROUND_REVEAL':
       stageHtml = state.round ? renderRoundRevealScreen() : renderHomeScreen();
@@ -2008,6 +2092,11 @@ function render() {
       stageHtml = renderHomeScreen();
   }
 
+  // Strip screen entrance animation if staying on the same page (e.g. toggling settings/checkboxes)
+  if (!pageChanged) {
+    stageHtml = stageHtml.replace(/\banim-(forward|back|fade)\b/g, '');
+  }
+
   const offlineHtml = !state.pwa.isOnline
     ? `<div class="offline-strip">${icon('wifiOff', 'icon-svg-sm')}<span>${esc(t.offlineBanner)}</span></div>`
     : '';
@@ -2021,8 +2110,21 @@ function render() {
     ${offlineHtml}
     <main class="app-stage">${stageHtml}</main>
     ${toastHtml}
-    ${renderModals()}
+    ${renderModals(isEnteringModal)}
   `;
+
+  lastRenderedPage = state.currentPage;
+  lastRenderedModalKey = modalKey;
+
+  // Restore scroll positions cleanly
+  if (isSameModalOpen && prevSheetScrollTop > 0) {
+    const sheetBody = appEl.querySelector('.sheet-body');
+    if (sheetBody) sheetBody.scrollTop = prevSheetScrollTop;
+  }
+  if (!pageChanged && prevStageScrollTop > 0) {
+    const stageScroll = appEl.querySelector('.screen-scroll');
+    if (stageScroll) stageScroll.scrollTop = prevStageScrollTop;
+  }
 
   // Mount timer if active on Encoding or Voting
   const overlayPaused = state.settingsOpen || state.exitModalOpen || state.queueSheetOpen || state.confirmJumpOpen;
@@ -2221,6 +2323,7 @@ document.getElementById('app').addEventListener('click', async (e) => {
     action,
     playerCount,
     clearPlayer,
+    removePlayer,
     pickHistory,
     removeHistory,
     togglePack,
@@ -2253,9 +2356,45 @@ document.getElementById('app').addEventListener('click', async (e) => {
     return;
   }
 
-  if (playerCount) {
+  if (playerCount !== undefined) {
     feedbackTap(c.soundEnabled, c.vibrationEnabled);
-    c.playerCount = Math.min(8, Math.max(3, Number(playerCount)));
+    c.playerCount = Math.min(8, Math.max(3, Number(playerCount) || 5));
+    state.activeSlotIdx = Math.min(state.activeSlotIdx, c.playerCount - 1);
+    persistConfig();
+    render();
+    return;
+  }
+
+  if (removePlayer !== undefined) {
+    e.stopPropagation();
+    const count = getActivePlayers().length;
+    const idx = Number(removePlayer);
+    if (count <= 3 || Number.isNaN(idx) || idx < 0 || idx >= count) return;
+    feedbackTap(c.soundEnabled, c.vibrationEnabled);
+
+    // Shift subsequent active players up so the tapped player visibly leaves the roster
+    for (let i = idx; i < count - 1; i += 1) {
+      state.seats[i].name = state.seats[i + 1].name;
+    }
+
+    // Assign an unused default character name to the freed trailing slot to avoid future duplicates
+    const remainingLower = new Set(
+      state.seats
+        .slice(0, count - 1)
+        .map((s, i) => (s.name.trim() || CHARACTERS[i]?.name || s.characterName).toLowerCase())
+    );
+    const freed = state.seats[count - 1];
+    if (freed) {
+      const unusedChar =
+        CHARACTERS.find((ch) => !remainingLower.has(ch.name.toLowerCase())) ??
+        CHARACTERS[count - 1];
+      freed.name = unusedChar ? unusedChar.name : freed.characterName;
+      freed.score = 0;
+    }
+
+    c.playerCount = Math.max(3, count - 1);
+    state.activeSlotIdx = Math.min(state.activeSlotIdx, c.playerCount - 1);
+    persistSeats();
     persistConfig();
     render();
     return;
@@ -2269,6 +2408,8 @@ document.getElementById('app').addEventListener('click', async (e) => {
     if (seat) seat.name = '';
     persistSeats();
     render();
+    const inputEl = document.getElementById(`player-name-${clearPlayer}`);
+    if (inputEl) inputEl.focus();
     return;
   }
 
@@ -2503,6 +2644,17 @@ document.getElementById('app').addEventListener('click', async (e) => {
       render();
       break;
 
+    case 'add-player': {
+      const count = getActivePlayers().length;
+      if (count >= 8) return;
+      feedbackTap(c.soundEnabled, c.vibrationEnabled);
+      c.playerCount = Math.min(8, count + 1);
+      state.activeSlotIdx = c.playerCount - 1;
+      persistConfig();
+      render();
+      break;
+    }
+
     case 'reset-names':
       feedbackTap(c.soundEnabled, c.vibrationEnabled);
       state.seats = state.seats.map((s, idx) => ({
@@ -2730,32 +2882,58 @@ document.getElementById('app').addEventListener('click', async (e) => {
       if (state.votingCounting) return;
       clearVotingTimeouts();
       state.votingCounting = true;
-      const updateLabel = (txt, isFinal) => {
-        state.votingCountdownLabel = txt;
-        const lbl = document.querySelector('[data-countdown-label]');
-        if (lbl) {
-          lbl.textContent = txt;
-          lbl.classList.remove('pop', 'go');
-          void lbl.offsetWidth;
-          lbl.classList.add('pop');
-          if (isFinal) lbl.classList.add('go');
+      state.votingCountdownDone = false;
+
+      const syncVotingActions = () => {
+        const ctaSlot = document.querySelector('[data-voting-cta-slot]');
+        if (ctaSlot) ctaSlot.innerHTML = renderVotingPrimaryCtaHtml();
+        const repeatSlot = document.querySelector('[data-countdown-repeat-slot]');
+        if (repeatSlot) {
+          repeatSlot.innerHTML =
+            state.votingCountdownDone && !state.votingCounting
+              ? `
+                <button type="button" data-action="start-123" class="btn btn-subtle btn-xs anim-reveal-btn">
+                  ${icon('rotateCcw', 'icon-svg-sm')}
+                  <span>${esc(T().countdownRepeatBtn)}</span>
+                </button>
+              `
+              : '';
         }
       };
 
-      updateLabel('1...', false);
+      const updateCountdownUI = (txt, mode) => {
+        state.votingCountdownLabel = txt;
+        const lbl = document.querySelector('[data-countdown-label]');
+        const orb = document.querySelector('[data-countdown-orb]');
+        if (orb) {
+          orb.classList.toggle('is-counting', mode === 'num');
+          orb.classList.toggle('is-go', mode === 'go');
+        }
+        if (lbl) {
+          lbl.textContent = txt;
+          lbl.classList.remove('pop', 'go', 'is-big-num');
+          void lbl.offsetWidth;
+          lbl.classList.add('pop');
+          if (mode === 'num') lbl.classList.add('is-big-num');
+          if (mode === 'go') lbl.classList.add('go');
+        }
+      };
+
+      syncVotingActions();
+      updateCountdownUI('1', 'num');
       feedbackCountdownStep(false, c.soundEnabled, c.vibrationEnabled);
-      target.disabled = true;
 
       const t1 = window.setTimeout(() => {
-        updateLabel('2...', false);
+        updateCountdownUI('2', 'num');
         feedbackCountdownStep(false, c.soundEnabled, c.vibrationEnabled);
       }, 820);
 
       const t2 = window.setTimeout(() => {
-        updateLabel(T().countdownGo, true);
         state.votingCounting = false;
+        state.votingCountdownDone = true;
+        updateCountdownUI(T().countdownGo, 'go');
+        syncVotingActions();
         feedbackCountdownStep(true, c.soundEnabled, c.vibrationEnabled);
-        target.disabled = false;
       }, 1640);
 
       votingTimeouts = [t1, t2];

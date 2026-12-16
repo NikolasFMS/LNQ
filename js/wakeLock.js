@@ -1,10 +1,15 @@
 let sentinel = null;
 let enabled = false;
 let active = false;
+let failedOnce = false;
 const listeners = new Set();
 
 function isSupported() {
-  return typeof navigator !== 'undefined' && 'wakeLock' in navigator && typeof navigator.wakeLock?.request === 'function';
+  return (
+    typeof navigator !== 'undefined' &&
+    'wakeLock' in navigator &&
+    typeof navigator.wakeLock?.request === 'function'
+  );
 }
 
 function notify() {
@@ -28,30 +33,40 @@ export function subscribeWakeLock(fn) {
 }
 
 async function acquire() {
-  if (!enabled || !isSupported()) return;
+  if (!enabled || !isSupported() || sentinel || failedOnce) return;
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-  if (sentinel) return;
+
   try {
     const lock = await navigator.wakeLock.request('screen');
     sentinel = lock;
+    failedOnce = false;
+    const changed = !active;
     active = true;
     lock.addEventListener('release', () => {
       sentinel = null;
-      active = false;
-      notify();
+      if (active) {
+        active = false;
+        notify();
+      }
     });
-    notify();
+    if (changed) notify();
   } catch {
     sentinel = null;
-    active = false;
-    notify();
+    failedOnce = true;
+    if (active) {
+      active = false;
+      notify();
+    }
   }
 }
 
 async function release() {
+  failedOnce = false;
   if (!sentinel) {
-    active = false;
-    notify();
+    if (active) {
+      active = false;
+      notify();
+    }
     return;
   }
   try {
@@ -61,18 +76,23 @@ async function release() {
   } catch {
     // Ignore release errors
   }
-  active = false;
-  notify();
+  if (active) {
+    active = false;
+    notify();
+  }
 }
 
 export async function setWakeLockEnabled(nextEnabled) {
-  enabled = Boolean(nextEnabled);
+  const next = Boolean(nextEnabled);
+  const changed = enabled !== next;
+  enabled = next;
+  failedOnce = false;
   if (enabled) {
     await acquire();
   } else {
     await release();
   }
-  notify();
+  if (changed) notify();
 }
 
 let initialized = false;
@@ -82,18 +102,10 @@ export function initWakeLock(initialEnabled = false) {
     initialized = true;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && enabled) {
+        failedOnce = false;
         acquire();
       }
     });
-    window.addEventListener(
-      'pointerdown',
-      () => {
-        if (enabled && !sentinel) {
-          acquire();
-        }
-      },
-      { passive: true }
-    );
   }
   if (enabled) {
     acquire();

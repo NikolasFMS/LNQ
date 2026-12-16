@@ -62,56 +62,59 @@
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #0b0f17;
-  --bg-header: rgba(11, 15, 23, 0.88);
-  --bg-footer: rgba(11, 15, 23, 0.94);
+  /* 60% Atmospheric Nighttime Game Arena */
+  --bg-canvas: #090c14;
+  --bg-header: rgba(11, 16, 28, 0.86);
+  --bg-footer: rgba(11, 16, 28, 0.92);
 
-  --surface: #141b29;
-  --surface-subtle: #0f1521;
-  --surface-hover: #1d273a;
-  --surface-hover-strong: #27344d;
-  --surface-elevated: #182132;
-  --surface-paper: #f8fafc;
-  --surface-paper-inset: #eef2f6;
+  /* 30% Tactile Midnight Card Surfaces */
+  --surface: #131b2e;
+  --surface-subtle: #0e1424;
+  --surface-hover: #1c2842;
+  --surface-hover-strong: #263658;
+  --surface-elevated: #18233b;
+  --surface-paper: #f7f3ea;
+  --surface-paper-inset: #ede7da;
 
-  --border-subtle: rgba(248, 250, 252, 0.09);
-  --border-medium: rgba(248, 250, 252, 0.14);
-  --border-strong: rgba(248, 250, 252, 0.26);
+  --border-subtle: rgba(148, 179, 255, 0.13);
+  --border-medium: rgba(148, 179, 255, 0.22);
+  --border-strong: rgba(148, 179, 255, 0.34);
 
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-primary: #f4f7ff;
+  --text-secondary: #a3b1cc;
+  --text-muted: #7282a3;
 
-  --accent-red: #ef4444;
-  --accent-red-hover: #dc2626;
-  --accent-red-text: #f87171;
-  --accent-red-soft: rgba(239, 68, 68, 0.14);
-  --accent-red-border: rgba(239, 68, 68, 0.36);
+  /* 10% High-Energy Game Accents */
+  --accent-red: #f43f5e;
+  --accent-red-hover: #e11d48;
+  --accent-red-text: #fda4af;
+  --accent-red-soft: rgba(244, 63, 94, 0.16);
+  --accent-red-border: rgba(244, 63, 94, 0.42);
 
   --accent-blue: #3b82f6;
   --accent-blue-hover: #2563eb;
-  --accent-blue-text: #60a5fa;
-  --accent-blue-soft: rgba(59, 130, 246, 0.14);
-  --accent-blue-border: rgba(59, 130, 246, 0.34);
+  --accent-blue-text: #93c5fd;
+  --accent-blue-soft: rgba(59, 130, 246, 0.16);
+  --accent-blue-border: rgba(96, 165, 250, 0.38);
 
   --accent-amber: #f59e0b;
-  --accent-amber-text: #fcd34d;
+  --accent-amber-text: #fde68a;
   --accent-amber-strong: #fbbf24;
-  --accent-amber-soft: rgba(245, 158, 11, 0.14);
-  --accent-amber-border: rgba(245, 158, 11, 0.32);
+  --accent-amber-soft: rgba(245, 158, 11, 0.16);
+  --accent-amber-border: rgba(251, 191, 36, 0.38);
 
   --accent-green: #10b981;
   --accent-green-text: #6ee7b7;
-  --accent-green-soft: rgba(16, 185, 129, 0.14);
-  --accent-green-border: rgba(16, 185, 129, 0.32);
+  --accent-green-soft: rgba(16, 185, 129, 0.16);
+  --accent-green-border: rgba(52, 211, 153, 0.36);
 
-  --btn-dark-bg: #f8fafc;
-  --btn-dark-text: #0b0f17;
+  --btn-dark-bg: #f4f7ff;
+  --btn-dark-text: #090c14;
   --btn-dark-hover: #ffffff;
 
-  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.28);
-  --shadow-cta: 0 8px 24px rgba(239, 68, 68, 0.28);
-  --shadow-modal: 0 28px 68px rgba(0, 0, 0, 0.62);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 28px rgba(0, 0, 0, 0.42);
+  --shadow-cta: 0 8px 26px rgba(244, 63, 94, 0.34);
+  --shadow-modal: 0 30px 72px rgba(0, 0, 0, 0.72);
 }
 
 *,
@@ -149,6 +152,13 @@ html.dark body {
   background-color: var(--bg-canvas);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
+}
+
+html.dark #app {
+  background:
+    radial-gradient(circle at 50% -12%, rgba(59, 130, 246, 0.16) 0%, transparent 46%),
+    radial-gradient(circle at 85% 95%, rgba(244, 63, 94, 0.1) 0%, transparent 40%),
+    linear-gradient(180deg, #0d1323 0%, #090c14 52%, #060910 100%);
 }
 
 h1,
@@ -988,6 +998,30 @@ button:active:not(:disabled) {
   display: none;
 }
 
+.slot-action-btn {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+}
+
+.slot-remove-btn {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 0.6rem;
+  color: var(--accent-red-text);
+  flex-shrink: 0;
+}
+
+.slot-remove-btn:hover:not(:disabled) {
+  background: var(--accent-red-soft);
+}
+
+.slot-remove-btn:disabled {
+  color: var(--text-muted);
+  opacity: 0.32;
+}
+
 /* ============================================================
    SETUP 2: WORD PACKS
    ============================================================ */
@@ -1498,26 +1532,69 @@ html.dark .hold-btn {
 .timer-bar-fill.expired { background: var(--accent-red); }
 
 /* ============================================================
-   GAMEPLAY: VOTING STAGE
+   GAMEPLAY: VOTING (RULES + TIMER + 1-2-3 COUNTDOWN)
    ============================================================ */
+.voting-stack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.voting-rules-card {
+  padding: 0.85rem 1rem;
+  flex-shrink: 0;
+}
+
 .countdown-stage {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
-  gap: 0.85rem;
-  padding: 1.25rem;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.countdown-orb {
+  width: 126px;
+  height: 126px;
+  border-radius: 50%;
+  border: 2px solid var(--border-medium);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.65rem;
+  box-shadow: inset 0 0 0 7px var(--surface);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 220ms ease, transform 200ms var(--ease-out-expo);
+}
+
+.countdown-orb.is-counting {
+  border-color: var(--accent-blue);
+  background: var(--accent-blue-soft);
+}
+
+.countdown-orb.is-go {
+  border-color: var(--accent-red);
+  background: var(--accent-red-soft);
+  box-shadow: 0 0 0 9px var(--accent-red-soft);
 }
 
 .countdown-display {
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 7vw, 2.4rem);
+  font-size: clamp(1.2rem, 5vw, 1.55rem);
   font-weight: 700;
-  line-height: 1.1;
-  min-height: 2.6rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  line-height: 1.12;
+  text-align: center;
+}
+
+.countdown-display.is-big-num {
+  font-size: 3.5rem;
+  line-height: 1;
 }
 
 .countdown-display.pop {
@@ -1526,6 +1603,18 @@ html.dark .hold-btn {
 
 .countdown-display.go {
   color: var(--accent-red-text);
+  font-size: 1.25rem;
+}
+
+.countdown-repeat-slot {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.anim-reveal-btn {
+  animation: countdownPop 280ms var(--ease-out-expo) both;
 }
 
 /* ============================================================
@@ -1682,6 +1771,9 @@ html.dark .hold-btn {
   background: rgba(5, 9, 18, 0.56);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
+}
+
+.modal-backdrop.is-entering {
   animation: fadeIn 180ms ease both;
 }
 
@@ -1698,6 +1790,9 @@ html.dark .hold-btn {
   box-shadow: var(--shadow-modal);
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+.modal-backdrop.is-entering .sheet-card {
   animation: sheetSlideUp 260ms var(--ease-out-expo) both;
 }
 
