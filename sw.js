@@ -1,5 +1,5 @@
 const APP_CACHE_PREFIX = 'linq-najdi-shpiona-v1';
-const CACHE_VERSION = '2026-12-15-4';
+const CACHE_VERSION = '2026-12-17-2';
 const SCOPE_KEY = encodeURIComponent(self.registration.scope || './');
 const STATIC_CACHE = `${APP_CACHE_PREFIX}-static-${CACHE_VERSION}-${SCOPE_KEY}`;
 const FONTS_CACHE = `${APP_CACHE_PREFIX}-fonts-${CACHE_VERSION}`;

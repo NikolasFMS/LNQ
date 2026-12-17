@@ -243,8 +243,9 @@ const DICT = {
     victoryEyebrow: (r) => `Партия завершена · Раундов: ${r}`,
     victorySingle: 'Победитель партии',
     victoryMulti: 'Победители партии',
-    rematchBtn: 'Реванш (те же игроки)',
-    toHomeBtn: 'На главную',
+    victoryScoreLabel: (pts, word) => `${pts} ${word}`,
+    rematchBtn: 'Реванш',
+    toHomeBtn: 'Главная',
 
     // Rules modal/screen
     rulesTitle: 'Правила LINQ',
@@ -513,8 +514,9 @@ const DICT = {
     victoryEyebrow: (r) => `Match Over · Rounds: ${r}`,
     victorySingle: 'Match Winner',
     victoryMulti: 'Match Winners',
-    rematchBtn: 'Rematch (Same Players)',
-    toHomeBtn: 'Back to Home',
+    victoryScoreLabel: (pts, word) => `${pts} ${word}`,
+    rematchBtn: 'Rematch',
+    toHomeBtn: 'Home',
 
     rulesTitle: 'LINQ Rules',
     rulesTabs: ['Core', 'Clues', 'Vote', 'Score', 'Modes'],

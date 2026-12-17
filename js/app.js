@@ -1540,9 +1540,33 @@ function renderRoundScoringScreen() {
 }
 
 /* ============================================================
-   SCREEN 8: MATCH VICTORY PODIUM
+   SCREEN 8: MATCH VICTORY PODIUM (Celebratory Confetti & Medals)
    ============================================================ */
-function renderMatchVictoryScreen() {
+const VICTORY_CONFETTI = [
+  { x: 6, delay: 0, dur: 2.3, color: '#F59E0B', drift: 18, rot: 220, w: 7, h: 12 },
+  { x: 13, delay: 0.14, dur: 2.6, color: '#F43F5E', drift: -22, rot: -260, w: 8, h: 8 },
+  { x: 20, delay: 0.06, dur: 2.2, color: '#3B82F6', drift: 26, rot: 310, w: 6, h: 13 },
+  { x: 27, delay: 0.24, dur: 2.7, color: '#10B981', drift: -16, rot: -190, w: 8, h: 10 },
+  { x: 34, delay: 0.09, dur: 2.4, color: '#FDE68A', drift: 14, rot: 280, w: 6, h: 11 },
+  { x: 41, delay: 0.18, dur: 2.5, color: '#F43F5E', drift: -24, rot: -320, w: 7, h: 13 },
+  { x: 48, delay: 0.03, dur: 2.2, color: '#F59E0B', drift: 20, rot: 250, w: 8, h: 9 },
+  { x: 55, delay: 0.21, dur: 2.8, color: '#3B82F6', drift: -18, rot: -240, w: 6, h: 12 },
+  { x: 62, delay: 0.11, dur: 2.3, color: '#FDE68A', drift: 22, rot: 290, w: 7, h: 10 },
+  { x: 69, delay: 0.27, dur: 2.6, color: '#10B981', drift: -20, rot: -210, w: 8, h: 8 },
+  { x: 76, delay: 0.05, dur: 2.4, color: '#F59E0B', drift: 16, rot: 330, w: 6, h: 13 },
+  { x: 83, delay: 0.17, dur: 2.5, color: '#F43F5E', drift: -25, rot: -280, w: 7, h: 11 },
+  { x: 90, delay: 0.08, dur: 2.3, color: '#3B82F6', drift: -14, rot: 240, w: 7, h: 10 },
+  { x: 16, delay: 0.42, dur: 2.7, color: '#F59E0B', drift: 24, rot: 300, w: 6, h: 11 },
+  { x: 31, delay: 0.36, dur: 2.5, color: '#F43F5E', drift: -19, rot: -270, w: 7, h: 9 },
+  { x: 46, delay: 0.48, dur: 2.9, color: '#10B981', drift: 15, rot: 260, w: 6, h: 12 },
+  { x: 58, delay: 0.34, dur: 2.4, color: '#F59E0B', drift: -21, rot: -310, w: 8, h: 10 },
+  { x: 72, delay: 0.44, dur: 2.7, color: '#3B82F6', drift: 18, rot: 220, w: 6, h: 11 },
+  { x: 86, delay: 0.38, dur: 2.6, color: '#FDE68A', drift: -16, rot: -250, w: 7, h: 9 },
+  { x: 24, delay: 0.56, dur: 2.8, color: '#FDE68A', drift: 12, rot: 210, w: 6, h: 10 },
+  { x: 64, delay: 0.52, dur: 2.7, color: '#F43F5E', drift: -14, rot: -230, w: 7, h: 12 },
+];
+
+function renderMatchVictoryScreen(playCelebration = true) {
   const t = T();
   const players = getActivePlayers();
   const round = state.round;
@@ -1550,33 +1574,76 @@ function renderMatchVictoryScreen() {
   const sorted = [...players].sort((a, b) => b.score - a.score);
   const topScore = sorted[0]?.score ?? 0;
   const winners = sorted.filter((p) => p.score >= targetScore || p.score === topScore);
+  const winnerIds = new Set(winners.map((w) => w.id));
+
+  const confettiHtml = playCelebration
+    ? `
+      <div class="victory-confetti-layer" aria-hidden="true">
+        ${VICTORY_CONFETTI.map(
+          (p) =>
+            `<span class="confetti-piece" style="left:${p.x}%;width:${p.w}px;height:${p.h}px;background:${p.color};--c-delay:${p.delay}s;--c-dur:${p.dur}s;--c-drift:${p.drift}px;--c-rot:${p.rot}deg;"></span>`
+        ).join('')}
+      </div>
+    `
+    : '';
 
   return `
-    <div class="screen-frame screen-narrow anim-${state.navDirection}">
-      <div class="screen-center" style="justify-content:flex-start;padding-top:0.25rem;">
-        <section class="card card-accent-amber victory-card">
-          <div class="victory-trophy">${icon('trophy', 'icon-svg-lg')}</div>
+    <div class="screen-frame screen-narrow victory-screen ${playCelebration ? 'is-celebrating' : ''} anim-${state.navDirection}">
+      ${confettiHtml}
+      <div class="victory-layout">
+        <section class="card card-accent-amber victory-card ${playCelebration ? 'is-celebrating' : ''}">
+          <div class="victory-sheen" aria-hidden="true"></div>
+          <div class="victory-trophy-wrap">
+            <span class="victory-ring" aria-hidden="true"></span>
+            <span class="victory-ring victory-ring-2" aria-hidden="true"></span>
+            <span class="victory-spark victory-spark-1" aria-hidden="true"></span>
+            <span class="victory-spark victory-spark-2" aria-hidden="true"></span>
+            <span class="victory-spark victory-spark-3" aria-hidden="true"></span>
+            <div class="victory-trophy">${icon('trophy', 'icon-svg-lg')}</div>
+          </div>
+
           <div class="meta-line tabular-nums">${esc(t.victoryEyebrow(round.roundNumber))}</div>
-          <div class="meta-line" style="color:var(--accent-amber-strong);">${esc(winners.length === 1 ? t.victorySingle : t.victoryMulti)}</div>
-          <h1 class="font-display" style="font-size:2rem;line-height:1.1;">
+          <div class="victory-kicker">${esc(winners.length === 1 ? t.victorySingle : t.victoryMulti)}</div>
+
+          <h1 class="victory-winner-names font-display">
             ${esc(winners.map((w) => w.name).join(', '))}
           </h1>
+
+          <div class="victory-score-badge font-mono tabular-nums">
+            ${icon('crown', 'icon-svg-sm')}
+            <span>${esc(t.victoryScoreLabel(topScore, pluralizePoints(topScore, state.config.uiLang)))}</span>
+          </div>
         </section>
 
         <div class="screen-scroll">
-          <div style="display:flex;flex-direction:column;gap:0.45rem;">
+          <div class="victory-board">
             ${sorted
-              .map(
-                (p, idx) => `
-              <div class="score-row ${idx === 0 ? 'is-winner' : ''}">
-                <div style="display:flex;align-items:center;gap:0.65rem;min-width:0;">
-                  <span class="font-mono" style="font-weight:700;color:var(--text-muted);width:1.4rem;">#${idx + 1}</span>
-                  <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.name)}</span>
-                </div>
-                <span class="font-mono tabular-nums" style="font-weight:700;font-size:1rem;">${p.score}</span>
-              </div>
-            `
-              )
+              .map((p, idx) => {
+                const isWinner = winnerIds.has(p.id);
+                const char = getCharacterLocalized(p.characterId);
+                const medalClass =
+                  idx === 0
+                    ? 'rank-gold'
+                    : idx === 1
+                      ? 'rank-silver'
+                      : idx === 2
+                        ? 'rank-bronze'
+                        : 'rank-plain';
+                return `
+                  <div class="victory-rank-row ${isWinner ? 'is-winner' : ''}" style="--row-i:${idx};">
+                    <div style="display:flex;align-items:center;gap:0.65rem;min-width:0;">
+                      <span class="victory-medal ${medalClass}">
+                        ${idx === 0 ? icon('crown', 'icon-svg-sm') : idx + 1}
+                      </span>
+                      <span class="victory-avatar-dot" style="background:${char.accentColor};"></span>
+                      <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.name)}</span>
+                    </div>
+                    <span class="victory-row-score font-mono tabular-nums ${isWinner ? 'is-winner' : ''}">
+                      ${p.score}
+                    </span>
+                  </div>
+                `;
+              })
               .join('')}
           </div>
         </div>
@@ -1585,12 +1652,12 @@ function renderMatchVictoryScreen() {
 
     <div class="bottom-dock">
       <div class="bottom-dock-inner screen-narrow">
-        <button type="button" data-action="victory-home" class="btn btn-secondary btn-lg">
-          ${icon('home')}
+        <button type="button" data-action="victory-home" class="btn btn-secondary btn-lg victory-dock-home">
+          ${icon('home', 'icon-svg-sm')}
           <span>${esc(t.toHomeBtn)}</span>
         </button>
         <button type="button" data-action="rematch" class="btn btn-primary btn-lg btn-grow">
-          ${icon('rotateCcw')}
+          ${icon('rotateCcw', 'icon-svg-sm')}
           <span>${esc(t.rematchBtn)}</span>
         </button>
       </div>
@@ -2083,7 +2150,7 @@ function render() {
       stageHtml = state.round ? renderRoundScoringScreen() : renderHomeScreen();
       break;
     case 'MATCH_VICTORY':
-      stageHtml = state.round ? renderMatchVictoryScreen() : renderHomeScreen();
+      stageHtml = state.round ? renderMatchVictoryScreen(pageChanged) : renderHomeScreen();
       break;
     case 'RULES':
       stageHtml = renderRulesScreen();
